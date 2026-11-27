@@ -19,6 +19,8 @@ import {
   type PresentedLyricWord,
 } from '../learning/lyricsPack'
 import { useAppState, useGuideName } from '../state/AppState'
+import { useWordBank } from '../state/useWordBank'
+import { surfaceKey } from '../learning/wordBank'
 import { readingSpans } from '../learning/readingAid'
 import { AidedText } from '../components/SessionBits'
 import { GuideBubble, PrimaryCta } from '../components/ui'
@@ -70,11 +72,19 @@ export function LyricsPage() {
     }
   }, [profile.languageId])
 
+  const bank = useWordBank()
+  // Practiced words from any lesson count, not only the first lesson.
+  const practiced = (bank?.words ?? []).filter((word) => word.state !== 'want')
   const known = [
     ...(seed?.items ?? []).map((item) => ({
       surface: item.surface,
       gloss: item.gloss,
       reading: item.reading,
+    })),
+    ...practiced.map((word) => ({
+      surface: word.surface,
+      gloss: word.gloss ?? '',
+      reading: word.reading,
     })),
     ...stash.map((row) => ({
       surface: row.surface,
@@ -82,6 +92,18 @@ export function LyricsPage() {
       reading: row.reading,
     })),
   ]
+  const stashKeys = new Set(stash.map((row) => surfaceKey(row.surface)))
+
+  /** What the learner can really do with this word, from the word bank. */
+  function standing(surface: string): string {
+    const key = surfaceKey(surface)
+    const word = bank?.words.find((w) => surfaceKey(w.surface) === key)
+    if (word?.state === 'known') return 'You know this.'
+    if (word?.state === 'learning') return 'You are learning this.'
+    if (word?.state === 'slipping') return 'Slipping. Worth a review.'
+    if (stashKeys.has(key)) return 'Saved in your stash, not practiced yet.'
+    return 'You already have this.'
+  }
   const knownSurfaces = [
     ...new Set(known.map((row) => row.surface).filter(Boolean)),
   ].slice(0, 12)
@@ -287,7 +309,7 @@ export function LyricsPage() {
                     <p className="m-0 text-sm text-ink-soft">{word.gloss}</p>
                     <p className="m-0 text-sm text-ink-soft">from “{word.line}”</p>
                     {word.known ? (
-                      <p className="m-0 text-sm">You already have this.</p>
+                      <p className="m-0 text-sm">{standing(word.surface)}</p>
                     ) : (
                       <p className="m-0 text-sm">New</p>
                     )}

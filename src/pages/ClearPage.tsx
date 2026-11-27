@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { loadLessonPath, type JourneyUnit } from '../learning/journeyPack'
+import { builtInLessons, loadLessonPath, type JourneyUnit } from '../learning/journeyPack'
+import { LessonFlag } from '../components/LessonFlag'
 import { loadOutcome, type SessionOutcome } from '../learning/sessionOutcome'
 import { reviewMinutes } from '../learning/orchestrator'
 import { db } from '../db/mandarinaDb'
@@ -134,6 +135,8 @@ function LessonDone() {
 
   // The lesson after this one. Undefined while loading; null when the path is done.
   const [next, setNext] = useState<JourneyUnit | null | undefined>(undefined)
+  const [flagOpen, setFlagOpen] = useState(false)
+  const [removed, setRemoved] = useState(false)
   useEffect(() => {
     if (isStash) return
     let cancel = false
@@ -150,6 +153,10 @@ function LessonDone() {
   }, [isStash, profile.languageId, profile.register, unitId])
 
   const produced = said && !bossSkipped ? said : null
+  // A lesson the learner's AI chat wrote can be flagged and removed.
+  const pasted =
+    !!activeUnit?.id.startsWith('journey:') &&
+    !builtInLessons(profile.languageId).some((u) => u.id === activeUnit.id)
   if (unitId && outcome === undefined) return null
   if (!isStash && next === undefined) return null
 
@@ -174,6 +181,27 @@ function LessonDone() {
                   ? 'Those stashed lines got a practice pass. Saying one yourself is what earns “I can.”'
                   : 'You met the sentence. Saying it yourself is what earns “I can.”'}
         </p>
+        {pasted && !flagOpen && !removed && (
+          <button type="button" className={quietLink} onClick={() => setFlagOpen(true)}>
+            Something off with this lesson?
+          </button>
+        )}
+        {pasted && flagOpen && activeUnit && (
+          <LessonFlag
+            languageId={profile.languageId}
+            lesson={{ id: activeUnit.id, sentence: activeUnit.targetSentence }}
+            onCancel={() => setFlagOpen(false)}
+            onRemoved={() => {
+              setFlagOpen(false)
+              setRemoved(true)
+            }}
+          />
+        )}
+        {removed && (
+          <p className="animate-pop-in leading-snug font-bold">
+            Removed. Your next lessons prompt tells the AI chat what to avoid.
+          </p>
+        )}
         {next ? (
           <>
             <p className="animate-pop-in leading-snug font-bold">

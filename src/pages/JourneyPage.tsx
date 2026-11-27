@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getPhraseUnit } from '../data/fixtures'
 import { hasWritingChart, writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, writingSetSteps } from '../learning/writingProgress'
-import { loadLessonPath, type LessonPath } from '../learning/journeyPack'
+import { builtInLessons, loadLessonPath, type LessonPath } from '../learning/journeyPack'
+import { LessonFlag } from '../components/LessonFlag'
 import { GOALS, languageById, orthographyLabel } from '../data/languages'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
@@ -34,27 +35,44 @@ export function JourneyPage() {
     abilities.find((a) => a.id === 'script-basics')?.status === 'done'
   const [writingSteps, setWritingSteps] = useState<ReturnType<typeof writingSetSteps>>([])
   const [path, setPath] = useState<LessonPath>({ units: [], cleared: [] })
+  const [flagging, setFlagging] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let cancel = false
     void loadLessonPath(profile.languageId, profile.register).then((found) => {
+      // reloadKey re-reads the path after a lesson is removed.
+      void reloadKey
       if (!cancel) setPath(found)
     })
     return () => {
       cancel = true
     }
-  }, [profile.languageId, profile.register, talkDone])
+  }, [profile.languageId, profile.register, talkDone, reloadKey])
 
   /** The first lesson, then the path. Exactly one lesson is "next". */
+  const builtInIds = new Set(builtInLessons(profile.languageId).map((u) => u.id))
   const lessons = [
     ...(seedUnit
-      ? [{ id: seedUnit.id, title: seedUnit.title, gloss: seedUnit.targetGloss, done: talkDone }]
+      ? [
+          {
+            id: seedUnit.id,
+            title: seedUnit.title,
+            gloss: seedUnit.targetGloss,
+            sentence: seedUnit.targetSentence,
+            done: talkDone,
+            pasted: false,
+          },
+        ]
       : []),
     ...path.units.map((u) => ({
       id: u.id,
       title: u.title,
       gloss: u.gloss,
+      sentence: u.sentence,
       done: path.cleared.includes(u.id),
+      // Written by the learner's AI chat, so it can be removed.
+      pasted: !builtInIds.has(u.id),
     })),
   ]
   const nextId = lessons.find((lesson) => !lesson.done)?.id
@@ -110,8 +128,8 @@ export function JourneyPage() {
               {lessons.map((lesson, index) => {
                 const isNext = lesson.id === nextId
                 return (
+                  <Fragment key={lesson.id}>
                   <li
-                    key={lesson.id}
                     className={`flex items-center gap-3 rounded-2xl border-2 px-3 py-2 font-bold ${
                       isNext ? 'border-ink bg-cyan/30' : 'border-ink/25'
                     } ${!lesson.done && !isNext ? 'opacity-60' : ''}`}
@@ -123,10 +141,33 @@ export function JourneyPage() {
                       <span>{lesson.title}</span>
                       <span className="text-sm text-ink-soft">“{lesson.gloss}”</span>
                     </span>
-                    <span className="ml-auto text-xs font-extrabold uppercase">
+                    <span className="ml-auto grid justify-items-end gap-1 text-xs font-extrabold uppercase">
                       {lesson.done ? 'Done' : isNext ? 'Up next' : 'Later'}
+                      {lesson.pasted && flagging !== lesson.id && (
+                        <button
+                          type="button"
+                          className="min-h-8 normal-case underline decoration-2 underline-offset-2"
+                          onClick={() => setFlagging(lesson.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
                     </span>
                   </li>
+                  {flagging === lesson.id && (
+                    <li>
+                      <LessonFlag
+                        languageId={profile.languageId}
+                        lesson={lesson}
+                        onCancel={() => setFlagging(null)}
+                        onRemoved={() => {
+                          setFlagging(null)
+                          setReloadKey((n) => n + 1)
+                        }}
+                      />
+                    </li>
+                  )}
+                  </Fragment>
                 )
               })}
             </ol>

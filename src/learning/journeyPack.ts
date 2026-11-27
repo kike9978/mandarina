@@ -534,3 +534,46 @@ export async function registerLessonItems(unit: PhraseUnit, builtIn: boolean): P
   }
   return plan.unit
 }
+
+/** Reasons a learner can give for removing a lesson the AI chat wrote. */
+export const LESSON_FLAGS = [
+  { id: 'unnatural', label: 'Sounds unnatural', rule: 'sounded unnatural; use everyday phrasing' },
+  { id: 'wrong', label: 'Wrong meaning or reading', rule: 'had a wrong meaning or reading; double-check both' },
+  { id: 'hard', label: 'Too hard for me', rule: 'was too hard; stay closer to words they know' },
+  { id: 'useless', label: 'Not useful for me', rule: 'was not useful; stick to their goal' },
+] as const
+
+export type LessonFlagId = (typeof LESSON_FLAGS)[number]['id']
+
+/** A coaching rule the next lessons prompt carries, so the AI chat learns from the flag. */
+export function flagRule(sentence: string, flag: LessonFlagId): string {
+  const reason = LESSON_FLAGS.find((f) => f.id === flag)?.rule ?? 'was not right'
+  const quoted = sentence.length > 40 ? `${sentence.slice(0, 39)}…` : sentence
+  return `A lesson like "${quoted}" ${reason}.`
+}
+
+/**
+ * Take a pasted lesson off the path, with the words only it introduced.
+ * Words shared with other lessons or the stash keep their review history.
+ */
+export async function removeJourneyUnit(profileLanguageId: string, id: string): Promise<void> {
+  const existing = await loadJourney(profileLanguageId)
+  if (existing) {
+    await db.settings.put({
+      key: settingsKey(profileLanguageId),
+      value: JSON.stringify({
+        ...existing,
+        units: existing.units.filter((unit) => unit.id !== id),
+        cleared: existing.cleared.filter((cleared) => cleared !== id),
+      }),
+    })
+  }
+  const prefix = `${profileLanguageId}:phrase:${lessonKey(id)}-`
+  const own = await db.items.where('unitId').equals(id).toArray()
+  const itemIds = own.filter((item) => item.id.startsWith(prefix)).map((item) => item.id)
+  if (!itemIds.length) return
+  await db.transaction('rw', db.items, db.fsrsCards, async () => {
+    await db.fsrsCards.where('itemId').anyOf(itemIds).delete()
+    await db.items.bulkDelete(itemIds)
+  })
+}

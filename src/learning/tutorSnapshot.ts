@@ -9,6 +9,7 @@ import {
 import { db } from '../db/mandarinaDb'
 import type { Ability, ListeningSource, StashedPhrase } from '../data/fixtures'
 import { loadNoteTweaks } from './tutorNotes'
+import { loadWordBank, surfaceKey } from './wordBank'
 import {
   buildFindListenBrief,
   buildProcessWordsBrief,
@@ -72,6 +73,15 @@ export async function collectLearnerContext(input: {
       exampleSentence: s.exampleSentence,
     })),
   ]
+  // Words practiced in any lesson, so the coach doesn't suggest them as new.
+  const firstDone = input.abilities.find((a) => a.id === 'talk-today')?.status === 'done'
+  const bank = await loadWordBank(input.languageId, input.stash, firstDone, input.register)
+  const have = new Set(known.map((k) => surfaceKey(k.surface)))
+  for (const word of bank.words) {
+    if (word.state === 'want' || have.has(surfaceKey(word.surface))) continue
+    have.add(surfaceKey(word.surface))
+    known.push({ surface: word.surface, gloss: word.gloss ?? '', reading: word.reading, exampleSentence: undefined })
+  }
 
   const attempts = await db.attempts.orderBy('createdAt').reverse().limit(150).toArray()
   const weak: { surface: string; skill: string }[] = []

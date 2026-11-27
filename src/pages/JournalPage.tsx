@@ -26,6 +26,7 @@ import {
 } from '../learning/journal'
 import { loadSaidSentences } from '../learning/saidSentences'
 import { useAppState, useGuideName } from '../state/AppState'
+import { useWordBank } from '../state/useWordBank'
 import { AidedText, RubyText } from '../components/SessionBits'
 import { GuideBubble, PrimaryCta } from '../components/ui'
 
@@ -65,12 +66,17 @@ export function JournalPage() {
     }
   }, [profile.languageId])
 
+  const bank = useWordBank()
   const words = journalWords(profile.languageId, [
     ...(unit?.items ?? []).map((item) => ({
       surface: item.surface,
       reading: item.reading,
       gloss: item.gloss,
     })),
+    // Words practiced in later lessons too, not only the first one.
+    ...(bank?.words ?? [])
+      .filter((word) => word.state !== 'want' && word.gloss)
+      .map((word) => ({ surface: word.surface, reading: word.reading, gloss: word.gloss ?? '' })),
     ...stash.map((phrase) => ({
       surface: phrase.surface,
       reading: phrase.reading,
