@@ -131,9 +131,9 @@ export function PracticePage() {
         >
           <Pencil className="size-6 shrink-0" strokeWidth={2.25} aria-hidden />
           <span className="grid gap-0.5">
-            <strong className="text-lg">{ortho}</strong>
+            <strong className="text-lg">{isLatin ? 'Sounds & spelling' : 'Trace the marks'}</strong>
             <span className="text-sm font-bold text-ink-soft">
-              {lang.scriptTrackTitle} · see → practice → use
+              {ortho} · see, hear, trace, use
             </span>
           </span>
         </button>

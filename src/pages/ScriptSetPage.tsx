@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { writingSetsFor, type WritingMark } from '../data/writingCharts'
-import { getPhraseUnit } from '../data/fixtures'
+import { getPhraseUnit, hasPhraseUnit } from '../data/fixtures'
 import { languageById } from '../data/languages'
 import { speakText, ttsLangFor } from '../learning/tts'
 import type { RubySpan } from '../learning/ruby'
@@ -26,7 +26,10 @@ import { RubyText, SessionChrome } from '../components/SessionBits'
 
 export function ScriptSetPage() {
   const navigate = useNavigate()
-  const { profile, refreshDue } = useAppState()
+  const { profile, refreshDue, abilities, markScriptWarmupDone, startSession } =
+    useAppState()
+  const warmupWasDone =
+    abilities.find((a) => a.id === 'script-basics')?.status === 'done'
   const [sets, setSets] = useState(() => writingSetsFor(profile.languageId))
   const [ready, setReady] = useState(false)
   const [marks, setMarks] = useState<WritingMark[]>([])
@@ -41,6 +44,7 @@ export function ScriptSetPage() {
   const [stage, setStage] = useState<CheckStage>('early')
   const [knownLine, setKnownLine] = useState<RubySpan[] | null>(null)
   const [done, setDone] = useState(false)
+  const [phrasesOpened, setPhrasesOpened] = useState(false)
 
   useEffect(() => {
     let cancel = false
@@ -107,7 +111,14 @@ export function ScriptSetPage() {
     : null
 
   const finish = async (missed: boolean) => {
-    if (!review && setId && !missed) await saveClearedSet(profile.languageId, setId)
+    if (!review && setId && !missed) {
+      await saveClearedSet(profile.languageId, setId)
+      // The first retrieved set is the warm-up: it opens the phrase lesson.
+      if (!warmupWasDone) {
+        await markScriptWarmupDone()
+        if (hasPhraseUnit(profile.languageId)) setPhrasesOpened(true)
+      }
+    }
     await refreshDue()
     setDone(true)
   }
@@ -151,9 +162,31 @@ export function ScriptSetPage() {
               ? 'A miss keeps this set. The next row does not open.'
               : review
                 ? 'Home will call them again when they are due.'
-                : 'That set is retrieved. The next row can start.'}
+                : phrasesOpened
+                  ? 'That set is retrieved. Your first phrase lesson is open.'
+                  : 'That set is retrieved. The next row can start.'}
           </p>
-          <PrimaryCta onClick={() => navigate('/')}>Back home</PrimaryCta>
+          {phrasesOpened ? (
+            <>
+              <PrimaryCta
+                onClick={() => {
+                  startSession()
+                  navigate('/session')
+                }}
+              >
+                Start the phrase lesson
+              </PrimaryCta>
+              <button
+                type="button"
+                className="min-h-11 font-extrabold text-ink-soft"
+                onClick={() => navigate('/')}
+              >
+                Back home
+              </button>
+            </>
+          ) : (
+            <PrimaryCta onClick={() => navigate('/')}>Back home</PrimaryCta>
+          )}
         </div>
       </div>
     )

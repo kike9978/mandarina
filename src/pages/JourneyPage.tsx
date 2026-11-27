@@ -19,7 +19,6 @@ export function JourneyPage() {
     sessionCleared,
     scriptSessionStarted,
     startSession,
-    startScriptSession,
     abilities,
   } = useAppState()
   const guideName = useGuideName()
@@ -127,10 +126,7 @@ export function JourneyPage() {
             <button
               type="button"
               className="mt-2 min-h-12 w-full rounded-2xl border-[3px] border-ink bg-grid px-4 font-extrabold shadow-chunky"
-              onClick={() => {
-                startScriptSession()
-                navigate('/script')
-              }}
+              onClick={() => navigate('/script-set')}
             >
               {isLatin ? 'Warm up sounds' : 'Practice the writing system'}
             </button>

@@ -194,6 +194,7 @@ interface AppStateValue {
   bossReady: boolean
   advanceFrom: (id: ActivityId) => void
   advanceScriptFrom: (id: ScriptActivityId) => void
+  markScriptWarmupDone: () => Promise<void>
   resetSession: () => void
   resetScriptSession: () => void
   rewindScriptToSee: () => void
@@ -712,6 +713,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     ],
   )
 
+  /** The writing warm-up is done: phrases open for a non-Latin "new" learner. */
+  const markScriptWarmupDone = useCallback(async () => {
+    setAbilities((prev) =>
+      prev.map((a) =>
+        a.id === 'script-basics' ? { ...a, status: 'done' as const } : a,
+      ),
+    )
+    await setAbilityStatus(profile.languageId, 'script-basics', 'done')
+  }, [profile.languageId])
+
   const advanceScriptFrom = useCallback(
     async (id: ScriptActivityId) => {
       const order: ScriptActivityId[] = [
@@ -727,12 +738,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (!next) return
       if (next === 'clear') {
         setScriptCleared(true)
-        setAbilities((prev) =>
-          prev.map((a) =>
-            a.id === 'script-basics' ? { ...a, status: 'done' as const } : a,
-          ),
-        )
-        await setAbilityStatus(profile.languageId, 'script-basics', 'done')
+        await markScriptWarmupDone()
         if (activeSessionId) await endDbSession(activeSessionId)
         const stamp = new Date().toISOString()
         await db.profiles.update('local', { lastActiveAt: stamp })
@@ -743,7 +749,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setCurrentScriptActivity(next)
       setScriptSteps((prev) => withProgress(prev, next))
     },
-    [activeSessionId, profile.languageId, refreshDueCounts],
+    [activeSessionId, profile.languageId, refreshDueCounts, markScriptWarmupDone],
   )
 
   const resetSession = useCallback(() => {
@@ -949,6 +955,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       bossReady,
       advanceFrom,
       advanceScriptFrom,
+      markScriptWarmupDone,
       resetSession,
       resetScriptSession,
       rewindScriptToSee,
@@ -993,6 +1000,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       bossReady,
       advanceFrom,
       advanceScriptFrom,
+      markScriptWarmupDone,
       resetSession,
       resetScriptSession,
       rewindScriptToSee,

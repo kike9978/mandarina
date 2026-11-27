@@ -5,7 +5,6 @@ import {
   Music,
   NotebookPen,
   Pencil,
-  RotateCcw,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -22,7 +21,6 @@ export function HomePage() {
   const navigate = useNavigate()
   const {
     startSession,
-    startScriptSession,
     sessionCleared,
     scriptCleared,
     sessionStarted,
@@ -138,8 +136,7 @@ export function HomePage() {
       return
     }
     if (plan.route === '/script') {
-      startScriptSession()
-      navigate('/script')
+      navigate('/script-set')
       return
     }
     if (plan.route === '/stash') {
@@ -149,6 +146,88 @@ export function HomePage() {
     startSession()
     navigate('/session')
   }
+
+  const startPhrase = () => {
+    if (canResume) {
+      navigate('/session')
+      return
+    }
+    startSession()
+    navigate('/session')
+  }
+
+  const startScene = () => {
+    if (canResume && currentActivity === 'boss') {
+      navigate('/session')
+      return
+    }
+    startBossSession()
+    navigate('/session')
+  }
+
+  /** Exactly one hero. Order: writing gate, resume, journey unit, phrase plan, fallback. */
+  const writingGate = needsScriptFirst && !scriptDone && !isLatin
+  const hero: 'writing' | 'resume' | 'journey' | 'phrase' | 'fallback' = writingGate
+    ? 'writing'
+    : canResume
+      ? 'resume'
+      : journeyUnit
+        ? 'journey'
+        : phraseReady && unit
+          ? 'phrase'
+          : 'fallback'
+
+  /** Up to three quiet suggestions that depend on state. Library links live in the strip below. */
+  const nextUp: { key: string; icon: typeof Pencil; label: string; onClick: () => void }[] = []
+  if (hero !== 'writing' && writingDueCount > 0) {
+    nextUp.push({
+      key: 'marks-due',
+      icon: Pencil,
+      label: 'A few marks are ready',
+      onClick: () => navigate('/script-set'),
+    })
+  } else if (isLatin && needsScriptFirst && !scriptDone) {
+    nextUp.push({
+      key: 'latin-warmup',
+      icon: Pencil,
+      label: `Optional: ${writingLabel}`,
+      onClick: () => navigate('/script-set'),
+    })
+  } else if (hero !== 'writing' && writingTitle) {
+    nextUp.push({
+      key: 'next-set',
+      icon: Pencil,
+      label: `${isLatin ? 'Next sounds set' : 'Next writing set'} · ${writingTitle}`,
+      onClick: () => navigate('/script-set'),
+    })
+  }
+  if (bossReady && hero !== 'resume') {
+    nextUp.push({
+      key: 'scene',
+      icon: MessageCircle,
+      label: HOME_SOFT.milestone,
+      onClick: startScene,
+    })
+  }
+  if (lessonCleared) {
+    nextUp.push({
+      key: 'journal',
+      icon: NotebookPen,
+      label: 'Use your words in the journal',
+      onClick: () => navigate('/journal'),
+    })
+  }
+
+  const library: { to: string; icon: typeof Pencil; label: string; dot?: boolean }[] = [
+    { to: '/journey#listen', icon: Headphones, label: 'Listen', dot: listenWaiting },
+    { to: '/lyrics', icon: Music, label: 'Lyrics' },
+    { to: '/journal', icon: NotebookPen, label: 'Journal' },
+    { to: '/stash', icon: BookmarkPlus, label: 'Stash' },
+  ]
+
+  const heroCard = 'animate-pop-in grid gap-3 rounded-[22px] border-[3px] border-ink bg-paper/95 px-4 py-[18px] shadow-chunky'
+  const eyebrow = 'text-[0.78rem] font-extrabold tracking-wider uppercase opacity-75'
+  const heroTitle = 'text-[1.45rem] sm:text-[1.55rem]'
 
   return (
     <div className="atmosphere-split flex min-h-full flex-1 flex-col">
@@ -163,127 +242,19 @@ export function HomePage() {
           <p className="font-bold text-ink-soft">{lang.name}</p>
         </header>
 
-        {journeyUnit && (
-          <section className="animate-pop-in grid gap-3 rounded-[22px] border-[3px] border-ink bg-paper/95 px-4 py-[18px] shadow-chunky">
-            <p className="text-[0.78rem] font-extrabold tracking-wider uppercase opacity-75">
-              {journeyUnit.title}
-            </p>
-            <h1 className="text-[1.45rem] sm:text-[1.55rem]">{journeyUnit.targetSentence}</h1>
-            {journeyLocked && (
-              <p className="font-bold text-ink-soft">{journeyLocked} stays locked</p>
-            )}
-            <PrimaryCta
-              onClick={() => {
-                startSession()
-                navigate('/session')
-              }}
-            >
-              Start this unit
-            </PrimaryCta>
-          </section>
-        )}
-
-        {phraseReady && unit && plan.kind !== 'script' && !journeyUnit && (
-          <section className="animate-pop-in grid gap-3 rounded-[22px] border-[3px] border-ink bg-paper/95 px-4 py-[18px] shadow-chunky">
-            <p className="text-[0.78rem] font-extrabold tracking-wider uppercase opacity-75">
-              Today
-            </p>
-            <h1 className="text-[1.45rem] sm:text-[1.55rem]">
-              {canResume ? 'Resume your lesson' : plan.headline}
-            </h1>
-            <p className="leading-snug font-bold">
-              {canResume
-                ? 'You left mid-path — pick up right where you paused.'
-                : plan.kind === 'welcome_back' ||
-                    plan.kind === 'comeback' ||
-                    plan.kind === 'parked'
-                  ? plan.body
-                  : unit.focusWhy}
-            </p>
-            <p className="text-[0.92rem] font-bold text-ink-soft">
-              {unit.estimatedMinutes} min ·{' '}
-              {activeUnit?.activityCount ?? unit.activityCount} activities
-              {sessionCleared || focusAbility?.status === 'done'
-                ? ' · checkpoint cleared'
-                : ''}
-            </p>
-            <GuideBubble name={guideName}>
-              {canResume
-                ? 'No restart needed — your path is waiting.'
-                : plan.kind === 'parked'
-                  ? 'Nothing new is waiting. Practice the sentence again, or come back when a review is due.'
-                  : plan.kind === 'welcome_back'
-                    ? plan.offerBoss
-                      ? 'Missed you — a gentle path, or jump into a tiny scene.'
-                      : 'Missed you — we’ll keep it gentle today.'
-                    : `You're learning to say what you're doing today in ${lang.name}. Ready when you are!`}
-            </GuideBubble>
-            <PrimaryCta onClick={launchPlan}>
-              {canResume ? 'Resume' : plan.ctaLabel}
-            </PrimaryCta>
-            {!canResume && plan.offerBoss && plan.kind === 'welcome_back' && (
-              <button
-                type="button"
-                className="min-h-12 rounded-2xl border-[2.5px] border-ink bg-grid px-4 py-3 font-extrabold shadow-chunky"
-                onClick={() => {
-                  startBossSession()
-                  navigate('/session')
-                }}
-              >
-                Or a tiny scene
-              </button>
-            )}
-          </section>
-        )}
-
-        {!phraseReady && (
-          <section className="animate-pop-in grid gap-3 rounded-[22px] border-[3px] border-ink bg-paper/95 px-4 py-[18px] shadow-chunky">
-            <p className="text-[0.78rem] font-extrabold tracking-wider uppercase opacity-75">
-              Today
-            </p>
-            <h1 className="text-[1.45rem] sm:text-[1.55rem]">{plan.headline}</h1>
-            <p className="leading-snug font-bold">
-              {hasPhraseUnit(profile.languageId)
-                ? plan.body
-                : `${lang.name} phrase units are expanding — sounds practice is ready now.`}
-            </p>
-            <GuideBubble name={guideName}>
-              {needsScriptFirst
-                ? `Do the ${ortho.toLowerCase()} warm-up below — then we bridge into real phrases.`
-                : 'Phrase content for this language is next; keep skills warm meanwhile.'}
-            </GuideBubble>
-            {listenWaiting && !hasPhraseUnit(profile.languageId) ? (
-              <PrimaryCta onClick={() => navigate('/journey#listen')}>
-                A listen is ready
-              </PrimaryCta>
-            ) : (
-              (plan.kind === 'script' || plan.kind === 'stash') && (
-                <PrimaryCta onClick={launchPlan}>{plan.ctaLabel}</PrimaryCta>
-              )
-            )}
-          </section>
-        )}
-
-        {needsScriptFirst && !scriptDone && (
-          <section className="animate-pop-in grid gap-3 rounded-[22px] border-[3px] border-ink bg-paper/95 px-4 py-[18px] shadow-chunky">
-            <p className="text-[0.78rem] font-extrabold tracking-wider uppercase opacity-75">
-              {isLatin ? 'Optional warm-up' : 'Start here'}
-            </p>
-            <h1 className="text-[1.45rem] sm:text-[1.55rem]">
+        {hero === 'writing' && (
+          <section className={heroCard}>
+            <p className={eyebrow}>Start here</p>
+            <h1 className={heroTitle}>
               {writingDueCount > 0
                 ? 'A few marks are ready'
-                : writingTitle ?? (isLatin ? lang.scriptTrackTitle : 'Writing system warm-up')}
+                : writingTitle ?? 'Writing system warm-up'}
             </h1>
             <p className="leading-snug font-bold">
-              {lang.scriptTrackTitle} — see, hear, spot, match, practice, use.
-            </p>
-            <p className="text-[0.92rem] font-bold text-ink-soft">
-              ~8 min · 6 activities
+              A few marks at a time. Get the first set right and your first phrase lesson opens.
             </p>
             <GuideBubble name={guideName}>
-              {isLatin
-                ? `Same letters you know — we'll just lock in ${lang.name} sounds like ng / ny so phrases feel natural.`
-                : `We won't pretend you already know ${lang.writingSystem}. Let's make the marks feel friendly.`}
+              {`We won't pretend you already know ${lang.writingSystem}. Let's make the marks feel friendly.`}
             </GuideBubble>
             {writingLocked && writingDueCount === 0 && (
               <p className="text-[0.92rem] font-bold text-ink-soft">
@@ -296,112 +267,123 @@ export function HomePage() {
           </section>
         )}
 
-        <ul className="m-0 grid list-none gap-2 p-0">
-          <li>
-            <button
-              type="button"
-              className="flex w-full min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 text-left font-bold"
-              onClick={() => navigate('/script-set')}
-            >
-              <Pencil size={18} strokeWidth={2.25} aria-hidden />
-              <span>{writingLabel}</span>
-            </button>
-          </li>
-          {plan.softWriting && (
-            <li>
-              <button
-                type="button"
-                className="flex w-full min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 text-left font-bold"
-                onClick={() => {
-                  startScriptSession()
-                  navigate('/script')
-                }}
-              >
-                <Pencil size={18} strokeWidth={2.25} aria-hidden />
-                <span>{plan.softWriting}</span>
-              </button>
-            </li>
-          )}
-          <li>
-            <button
-              type="button"
-              className="flex w-full min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 text-left font-bold"
-              onClick={() => {
-                if (phraseReady) {
-                  if (canResume) navigate('/session')
-                  else {
-                    startSession()
-                    navigate('/session')
-                  }
-                }
-              }}
-            >
-              <RotateCcw size={18} strokeWidth={2.25} aria-hidden />
-              <span>
-                {plan.softComeback ??
-                  (dueCount > 0
-                    ? `Let's bring a few things back · ${Math.min(dueCount, 5)}`
-                    : HOME_SOFT.comeback)}
-              </span>
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              className="flex w-full min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 text-left font-bold disabled:opacity-55"
-              disabled={!bossReady}
-              onClick={() => {
-                if (canResume && currentActivity === 'boss') {
-                  navigate('/session')
-                  return
-                }
-                startBossSession()
-                navigate('/session')
-              }}
-            >
-              <MessageCircle size={18} strokeWidth={2.25} aria-hidden />
-              <span>
-                {bossReady ? HOME_SOFT.milestone : HOME_SOFT.milestoneSoon}
-              </span>
-            </button>
-          </li>
-          <li>
-            <Link
-              to="/journey#listen"
-              className="flex min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 font-bold no-underline"
-            >
-              <Headphones size={18} strokeWidth={2.25} aria-hidden />
-              <span>{listenWaiting ? 'A listen is ready' : 'Listen'}</span>
-            </Link>
-          </li>
-          <li>
-            <Link
-              to="/lyrics"
-              className="flex min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 font-bold no-underline"
-            >
-              <Music size={18} strokeWidth={2.25} aria-hidden />
-              <span>Lyrics</span>
-            </Link>
-          </li>
-          <li>
-            <Link
-              to="/journal"
-              className="flex min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 font-bold no-underline"
-            >
-              <NotebookPen size={18} strokeWidth={2.25} aria-hidden />
-              <span>Journal</span>
-            </Link>
-          </li>
-          <li>
-            <Link
-              to="/stash"
-              className="flex min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 font-bold no-underline"
-            >
-              <BookmarkPlus size={18} strokeWidth={2.25} aria-hidden />
-              <span>Stash something new</span>
-            </Link>
-          </li>
-        </ul>
+        {hero === 'resume' && (
+          <section className={heroCard}>
+            <p className={eyebrow}>Today</p>
+            <h1 className={heroTitle}>Resume your lesson</h1>
+            <p className="leading-snug font-bold">
+              You left mid-path. Pick up right where you paused.
+            </p>
+            <PrimaryCta onClick={() => navigate('/session')}>Resume</PrimaryCta>
+          </section>
+        )}
+
+        {hero === 'journey' && journeyUnit && (
+          <section className={heroCard}>
+            <p className={eyebrow}>{journeyUnit.title}</p>
+            <h1 className={heroTitle}>{journeyUnit.targetSentence}</h1>
+            {journeyLocked && (
+              <p className="font-bold text-ink-soft">{journeyLocked} stays locked</p>
+            )}
+            <PrimaryCta onClick={startPhrase}>Start this unit</PrimaryCta>
+          </section>
+        )}
+
+        {hero === 'phrase' && unit && (
+          <section className={heroCard}>
+            <p className={eyebrow}>Today</p>
+            <h1 className={heroTitle}>{plan.headline}</h1>
+            <p className="leading-snug font-bold">
+              {plan.kind === 'welcome_back' ||
+              plan.kind === 'comeback' ||
+              plan.kind === 'parked'
+                ? plan.body
+                : unit.focusWhy}
+            </p>
+            <p className="text-[0.92rem] font-bold text-ink-soft">
+              {unit.estimatedMinutes} min ·{' '}
+              {activeUnit?.activityCount ?? unit.activityCount} activities
+              {sessionCleared || focusAbility?.status === 'done'
+                ? ' · checkpoint cleared'
+                : ''}
+            </p>
+            <GuideBubble name={guideName}>
+              {plan.kind === 'parked'
+                ? 'Nothing new is waiting. Practice the sentence again, or come back when a review is due.'
+                : plan.kind === 'welcome_back'
+                  ? 'Missed you. We’ll keep it gentle today.'
+                  : `You're learning to say what you're doing today in ${lang.name}. Ready when you are!`}
+            </GuideBubble>
+            <PrimaryCta onClick={launchPlan}>{plan.ctaLabel}</PrimaryCta>
+          </section>
+        )}
+
+        {hero === 'fallback' && (
+          <section className={heroCard}>
+            <p className={eyebrow}>Today</p>
+            <h1 className={heroTitle}>{plan.headline}</h1>
+            <p className="leading-snug font-bold">
+              {hasPhraseUnit(profile.languageId)
+                ? plan.body
+                : `${lang.name} phrase units are expanding. ${ortho} practice is ready now.`}
+            </p>
+            {listenWaiting && !hasPhraseUnit(profile.languageId) ? (
+              <PrimaryCta onClick={() => navigate('/journey#listen')}>
+                A listen is ready
+              </PrimaryCta>
+            ) : (
+              (plan.kind === 'script' || plan.kind === 'stash') && (
+                <PrimaryCta onClick={launchPlan}>{plan.ctaLabel}</PrimaryCta>
+              )
+            )}
+          </section>
+        )}
+
+        {nextUp.length > 0 && (
+          <section className="grid gap-2" aria-label="Next up">
+            <p className="text-sm font-extrabold tracking-wide uppercase opacity-75">Next up</p>
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {nextUp.slice(0, 3).map(({ key, icon: Icon, label, onClick }) => (
+                <li key={key}>
+                  <button
+                    type="button"
+                    className="flex w-full min-h-11 items-center gap-2.5 rounded-2xl border-2 border-ink/35 bg-paper/75 px-3 py-2.5 text-left font-bold"
+                    onClick={onClick}
+                  >
+                    <Icon size={18} strokeWidth={2.25} aria-hidden />
+                    <span>{label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <nav className="grid gap-2" aria-label="Your library">
+          <p className="text-sm font-extrabold tracking-wide uppercase opacity-75">Your library</p>
+          <ul className="m-0 grid list-none grid-cols-4 gap-2 p-0">
+            {library.map(({ to, icon: Icon, label, dot }) => (
+              <li key={to}>
+                <Link
+                  to={to}
+                  className="relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-ink/35 bg-paper/75 px-1 py-2 text-[0.8rem] font-bold no-underline"
+                >
+                  <Icon size={20} strokeWidth={2.25} aria-hidden />
+                  <span>{label}</span>
+                  {dot && (
+                    <>
+                      <span
+                        className="absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-ink bg-cyan"
+                        aria-hidden
+                      />
+                      <span className="sr-only"> (one is ready)</span>
+                    </>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </div>
     </div>
   )
