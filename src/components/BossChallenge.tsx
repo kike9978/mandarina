@@ -103,7 +103,11 @@ export function BossChallenge({
           {offlineHint ? 'Offline · scripted roleplay' : 'Scripted practice · no cloud'}
         </p>
         <GuideBubble name={guideName}>
-          You just learned how to {isStash ? 'use your own phrases' : 'talk about today'}.
+          {isStash
+            ? 'You just practiced your own phrases.'
+            : unit.id.startsWith('journey:')
+              ? `You just learned: ${unit.title.toLowerCase()}.`
+              : 'You just learned how to talk about today.'}{' '}
           Want to try it in a tiny scene?
         </GuideBubble>
         <div className="rounded-[22px] border-[3px] border-ink bg-paper p-4 shadow-chunky">

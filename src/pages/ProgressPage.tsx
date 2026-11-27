@@ -8,6 +8,7 @@ import { languageById } from '../data/languages'
 import { db } from '../db/mandarinaDb'
 import { useAppState, useGuideName } from '../state/AppState'
 import { AbilityList } from '../components/AbilityList'
+import { BackupPanel } from '../components/BackupPanel'
 import { GuideBubble } from '../components/ui'
 
 interface JourneyStats {
@@ -189,6 +190,7 @@ export function ProgressPage() {
           </ul>
         )}
         <AbilityList abilities={speakAbilities} heardIds={heardIds} />
+        <BackupPanel />
       </div>
     </div>
   )

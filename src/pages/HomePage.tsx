@@ -4,6 +4,7 @@ import {
   MessageCircle,
   Music,
   NotebookPen,
+  Download,
   Pencil,
   RotateCcw,
   Sparkles,
@@ -15,9 +16,12 @@ import { writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, lockedWritingSets, nextWritingSet } from '../learning/writingProgress'
 import { languageById, orthographyLabel } from '../data/languages'
 import { loadLessonPath, lockedJourneyTitle, openJourneyUnit, toPhraseUnit } from '../learning/journeyPack'
+import { lastBackupAt } from '../learning/backup'
 import { decideDailyPlan, REVIEW_GATE, REVIEW_ROUND, reviewMinutes } from '../learning/orchestrator'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
+
+const BACKUP_EVERY_MS = 14 * 24 * 60 * 60 * 1000
 
 export function HomePage() {
   const navigate = useNavigate()
@@ -49,6 +53,19 @@ export function HomePage() {
   const [journeyLocked, setJourneyLocked] = useState<string | null>(null)
   /** Lesson numbers count the first lesson as lesson 1. */
   const [lessonCount, setLessonCount] = useState({ total: 1, done: 0 })
+  const [backupDue, setBackupDue] = useState(false)
+
+  useEffect(() => {
+    let cancel = false
+    void lastBackupAt().then((at) => {
+      if (cancel) return
+      // Never backed up, or not for two weeks.
+      setBackupDue(!at || Date.now() - new Date(at).getTime() > BACKUP_EVERY_MS)
+    })
+    return () => {
+      cancel = true
+    }
+  }, [])
   const unit = journeyUnit ?? seedUnit
   const focusAbility = abilities.find((a) => a.id === 'talk-today')
   const scriptAbility = abilities.find((a) => a.id === 'script-basics')
@@ -255,6 +272,18 @@ export function HomePage() {
       icon: Sparkles,
       label: 'One lesson left · get your next ones',
       onClick: () => navigate('/lessons/new'),
+    })
+  }
+
+  // Once there is progress worth losing, remind about a backup.
+  if (backupDue && lessonCount.done >= 2) {
+    // Right after reviews, so it isn't cut off by the three-item limit.
+    const at = nextUp.findIndex((entry) => entry.key === 'review') + 1
+    nextUp.splice(at, 0, {
+      key: 'backup',
+      icon: Download,
+      label: 'Back up your progress',
+      onClick: () => navigate('/progress#backup'),
     })
   }
 

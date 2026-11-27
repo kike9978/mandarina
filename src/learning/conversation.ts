@@ -33,6 +33,11 @@ function usedTarget(unit: PhraseUnit, learnerText: string): boolean {
   return unit.register === 'casual' && saidAltRegister(learnerText, unit)
 }
 
+/** Lessons from the path carry their own title and situation. */
+function pathLesson(unit: PhraseUnit): boolean {
+  return unit.id.startsWith('journey:')
+}
+
 /** Canned roleplay — no network. Reuses the unit sentence. */
 export class MockConversationProvider implements ConversationProvider {
   private turn = 0
@@ -40,6 +45,14 @@ export class MockConversationProvider implements ConversationProvider {
 
   brief(unit: PhraseUnit): ConversationBrief {
     const stash = unit.origin === 'stash'
+    if (pathLesson(unit)) {
+      return {
+        title: unit.title,
+        scene: `${unit.focusWhy} Use the sentence you just built.`,
+        targets: [unit.targetGloss],
+        prompt: 'Answer with the lesson’s sentence — or close enough.',
+      }
+    }
     return {
       title: stash ? 'Use your stashed phrases' : 'Talk about today',
       scene: stash
@@ -58,6 +71,10 @@ export class MockConversationProvider implements ConversationProvider {
     this.turn = 0
     this.corrected = false
     await pause(280)
+    if (pathLesson(unit)) {
+      // The situation sets the scene; the learner opens with the line.
+      return { npcMessage: `(${unit.focusWhy}) Go ahead — your turn.` }
+    }
     return {
       npcMessage:
         unit.origin === 'stash'

@@ -36,6 +36,7 @@ import {
   type Register,
 } from '../data/register'
 import { db } from '../db/mandarinaDb'
+import { keepStorage } from '../learning/backup'
 import { ensureSeeded, loadAbilitiesForProfile, setAbilityStatus, syncAbilitiesForProfile } from '../db/seed'
 import {
   builtInLessons,
@@ -370,6 +371,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       await ensureSeeded()
       const existing = await db.profiles.get('local')
       if (existing?.onboarded) {
+        // A learner with progress: ask the browser not to clear it under storage pressure.
+        void keepStorage()
         const p: LearnerProfile = {
           displayName: existing.displayName,
           languageId: existing.languageId as LanguageId,
@@ -686,7 +689,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [profile.languageId])
 
   const startBossSession = useCallback(async () => {
-    const seed = getPhraseUnit(profile.languageId, profile.register)
+    // Started before loading, so the lesson screen waits instead of bouncing Home.
+    setSessionStarted(true)
+    setSessionCleared(false)
+    // The scene uses the lesson finished most recently, not always the first.
+    const firstDone = abilities.find((a) => a.id === 'talk-today')?.status === 'done'
+    const path = firstDone ? await loadLessonPath(profile.languageId, profile.register) : null
+    const latestId = path?.cleared.filter((id) => path.units.some((u) => u.id === id)).at(-1)
+    const latest = latestId ? path!.units.find((u) => u.id === latestId) : undefined
+    const seed = latest
+      ? await registerLessonItems(
+          toPhraseUnit(latest, profile.languageId),
+          builtInLessons(profile.languageId).some((u) => u.id === latest.id),
+        )
+      : getPhraseUnit(profile.languageId, profile.register)
     const withExample = stash.filter((s) => s.exampleSentence?.trim())
     const fromStash = !seed
       ? buildUnitFromStash(
@@ -695,7 +711,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         )
       : null
     const unit = seed ?? fromStash
-    if (!unit) return
+    if (!unit) {
+      setSessionStarted(false)
+      return
+    }
 
     const kind: SessionKind = seed ? 'journey' : 'stash'
     const order = seed
@@ -735,7 +754,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         momentum: true,
       } satisfies SessionSnap),
     })
-  }, [profile.languageId, profile.register, stash])
+  }, [abilities, profile.languageId, profile.register, stash])
 
   const recordBossClear = useCallback(async () => {
     const next = bossClears + 1
