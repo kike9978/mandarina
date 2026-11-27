@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f5d547"/>
+  <!-- fruit, kept inside the maskable safe zone (center 80%) -->
+  <circle cx="256" cy="282" r="150" fill="#ff7a3d" stroke="#1f1a14" stroke-width="14"/>
+  <ellipse cx="200" cy="225" rx="38" ry="24" fill="#fff3d6" opacity="0.75" transform="rotate(-35 200 225)"/>
+  <circle cx="300" cy="330" r="6" fill="#e85f22"/>
+  <circle cx="330" cy="295" r="6" fill="#e85f22"/>
+  <circle cx="270" cy="365" r="6" fill="#e85f22"/>
+  <!-- stem + leaf -->
+  <path d="M256 138 C254 120 258 108 266 98" fill="none" stroke="#1f1a14" stroke-width="14" stroke-linecap="round"/>
+  <path d="M262 120 C292 76 352 72 378 92 C352 130 300 142 262 120 Z" fill="#4ecf93" stroke="#1f1a14" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M276 116 C306 104 334 98 356 94" fill="none" stroke="#1f1a14" stroke-width="6" stroke-linecap="round"/>
+</svg>
