@@ -15,20 +15,32 @@ const GLOSS_DECOYS = [
 const MAX_STASH_PRACTICE = 3
 
 /** Empty prompt. The box must not contain the sentence’s opening tokens. */
-export function sentencePlaceholder(_sentence: string): string {
+export function sentencePlaceholder(sentence: string): string {
+  void sentence
   return '…'
 }
 
-/** Compare learner text to a target, ignoring space and end punctuation. */
+/** Spaces and punctuation a learner may leave out, including Spanish ¿ ¡ and Arabic ؟ ،. */
+const LOOSE = /[\s、。．.!?？！¿¡,，؟،;:"'“”«»]+/g
+
+const normPhrase = (s: string) => s.normalize('NFC').toLowerCase().replace(LOOSE, '')
+
+/** Compare learner text to a target, ignoring space and punctuation. */
 export function samePhrase(a: string, b: string): boolean {
-  const n = (s: string) =>
-    s.toLowerCase().replace(/[\s、。．.!?？,，]+/g, '')
-  const left = n(a)
-  return left.length > 0 && left === n(b)
+  const left = normPhrase(a)
+  return left.length > 0 && left === normPhrase(b)
 }
 
-const normPhrase = (s: string) =>
-  s.normalize('NFC').toLowerCase().replace(/[\s、。．.!?？！,，]+/g, '')
+/** Latin accents and tildes off (café → cafe, mañana → manana). Kana and hangul keep their marks. */
+const stripAccents = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
+
+/** Right letters, only an accent missing or wrong: worth a nudge, not a miss. */
+export function accentOnlyMiss(typed: string, target: string): boolean {
+  if (samePhrase(typed, target)) return false
+  const left = stripAccents(normPhrase(typed))
+  return left.length > 0 && left === stripAccents(normPhrase(target))
+}
 
 /** Pinyin tone marks off, so "wo jintian shangban" counts as the reading too. */
 const stripTones = (s: string) =>

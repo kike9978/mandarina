@@ -4,7 +4,7 @@ import { getPhraseUnit } from '../data/fixtures'
 import { hasWritingChart, writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, writingSetSteps } from '../learning/writingProgress'
 import { loadLessonPath, type LessonPath } from '../learning/journeyPack'
-import { languageById, orthographyLabel } from '../data/languages'
+import { GOALS, languageById, orthographyLabel } from '../data/languages'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
 import { ListeningPost } from '../components/ListeningPost'
@@ -78,7 +78,7 @@ export function JourneyPage() {
         <p className="text-[0.78rem] font-extrabold tracking-wider uppercase opacity-75">
           Your learning journey
         </p>
-        <h1>Getting around daily life</h1>
+        <h1>{GOALS.find((goal) => goal.id === profile.goalId)?.title ?? 'Talk about daily life'}</h1>
         <p className="leading-snug font-bold text-ink-soft">
           Language: <strong className="text-ink">{lang.name}</strong> ·{' '}
           <Link to="/language" className="text-ink underline">

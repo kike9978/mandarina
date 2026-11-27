@@ -9,6 +9,7 @@ import { shuffled } from '../learning/writingProgress'
 import { noteBossSkipped, noteSaid } from '../learning/sessionOutcome'
 import {
   saidAltRegister,
+  accentOnlyMiss,
   saidTarget,
   samePhrase,
   sentencePlaceholder,
@@ -182,8 +183,10 @@ function ActivityShell({
 function ComebackIt({ onNext }: { onNext: () => void }) {
   const unit = useActiveUnit()
   const { logAttempt, profile, sessionKind } = useAppState()
+  const guideName = useGuideName()
   const reviewOnly = sessionKind === 'review'
-  const items = unit.comebackItems ?? []
+  const items = useMemo(() => unit.comebackItems ?? [], [unit.comebackItems])
+  const [accentNote, setAccentNote] = useState<string | null>(null)
   const [idx, setIdx] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
@@ -208,11 +211,11 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
       'school',
       'food',
     ].filter((g, i, all) => g.toLowerCase() !== answer && all.indexOf(g) === i)
-    return [
+    return shuffled([
       { id: 'ok', label: current.gloss, ok: true },
       { id: 'd1', label: decoys[0] ?? 'not this', ok: false },
       { id: 'd2', label: decoys[1] ?? 'something else', ok: false },
-    ].sort(() => Math.random() - 0.5)
+    ])
   }, [current, produce, items])
 
   useEffect(() => {
@@ -241,9 +244,11 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
     setTyped('')
     setFailed(false)
     setHintsUsed(0)
+    setAccentNote(null)
   }
 
   const typedOk = samePhrase(typed, current.surface)
+  const typedAccentOnly = accentOnlyMiss(typed, current.surface)
   const prompt =
     current.facet === 'listening'
       ? 'Listen, then pick the meaning. The word stays hidden.'
@@ -255,7 +260,7 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
 
   return (
     <ActivityShell eyebrow="Bring back">
-      <GuideBubble name={useGuideName()}>
+      <GuideBubble name={guideName}>
         {prompt} ({idx + 1} of {items.length})
       </GuideBubble>
       {produce ? (
@@ -283,6 +288,7 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
             onChange={(e) => {
               setTyped(e.target.value)
               setFailed(false)
+              setAccentNote(null)
             }}
             placeholder="…"
           />
@@ -306,6 +312,11 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
             </button>
           ))}
         </div>
+      )}
+      {accentNote && (
+        <p className="rounded-2xl border-[2.5px] border-ink bg-mint/40 p-3 font-bold">
+          Right word. Watch the accent: <strong>{accentNote}</strong>
+        </p>
       )}
       {failed && (
         <SoftFeedback
@@ -331,9 +342,15 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
         disabled={produce ? !typed.trim() || (failed && !typedOk) : !picked || !options.find((o) => o.id === picked)?.ok}
         onClick={() => {
           if (produce) {
-            if (typedOk) {
+            if (accentNote) {
+              goNextItem()
+            } else if (typedOk) {
               log('success')
               goNextItem()
+            } else if (typedAccentOnly) {
+              // Counted as recalled; the accent is shown before moving on.
+              log('success')
+              setAccentNote(current.surface)
             } else {
               setFailed(true)
               log('fail')
@@ -786,6 +803,7 @@ function SayIt({ onNext }: { onNext: () => void }) {
   const itemKey = useItemKey()
   const focusId = unit.items[0]?.id
   const [altSaid, setAltSaid] = useState(false)
+  const [accentShown, setAccentShown] = useState(false)
 
   const [value, setValue] = useState('')
   const [failed, setFailed] = useState(false)
@@ -793,7 +811,10 @@ function SayIt({ onNext }: { onNext: () => void }) {
   const [checkPaste, setCheckPaste] = useState('')
   const [checkHint, setCheckHint] = useState<string | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
-  const ok = saidTarget(value, unit)
+  const exact = saidTarget(value, unit)
+  const accentOnly = !exact && accentOnlyMiss(value, unit.targetSentence)
+  const ok = exact || accentOnly
+  const firstLesson = unit.id.startsWith('unit-work-today')
   const lineBrief = buildLineCheckBrief({
     languageName: languageById(profile.languageId).name,
     typed: value,
@@ -816,7 +837,10 @@ function SayIt({ onNext }: { onNext: () => void }) {
   return (
     <ActivityShell eyebrow="Say It">
       <GuideBubble name={useGuideName()}>
-        What are you doing today? Speak it — or type if you&apos;d rather.
+        {firstLesson
+          ? 'What are you doing today?'
+          : `How do you say “${unit.targetGloss.replace(/[.!?。]+$/, '')}”?`}{' '}
+        Speak it — or type if you&apos;d rather.
       </GuideBubble>
       <label>
         <span className="sr-only">Your sentence</span>
@@ -828,6 +852,7 @@ function SayIt({ onNext }: { onNext: () => void }) {
             setValue(e.target.value)
             setFailed(false)
             setAltSaid(false)
+            setAccentShown(false)
           }}
           placeholder={sentencePlaceholder(unit.targetSentence)}
         />
@@ -906,6 +931,11 @@ function SayIt({ onNext }: { onNext: () => void }) {
           {checkError && <p className="font-bold">{checkError}</p>}
         </div>
       )}
+      {accentShown && (
+        <p className="rounded-2xl border-[2.5px] border-ink bg-mint/40 p-3 font-bold">
+          Right words. Watch the accents: <strong>{unit.targetSentence}</strong>
+        </p>
+      )}
       {failed && !ok && (
         <SoftFeedback
           hint="Rebuild from the chunks you just practiced."
@@ -922,6 +952,11 @@ function SayIt({ onNext }: { onNext: () => void }) {
       )}
       <PrimaryCta
         onClick={async () => {
+          if (accentOnly && !accentShown) {
+            // Show the accents first; the next tap moves on with credit.
+            setAccentShown(true)
+            return
+          }
           if (ok) {
             log('success')
             // Credit lands now, so a reload before the clear page can't lose it.
@@ -937,7 +972,7 @@ function SayIt({ onNext }: { onNext: () => void }) {
           }
         }}
       >
-        Check
+        {accentShown ? 'Got it — next' : 'Check'}
       </PrimaryCta>
     </ActivityShell>
   )

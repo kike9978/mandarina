@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PLAYABLE_ABILITY_IDS, type Ability } from '../data/fixtures'
 import { writingSetsFor } from '../data/writingCharts'
 import { loadSaidSentences } from '../learning/saidSentences'
+import { loadWordBank } from '../learning/wordBank'
 import { loadClearedSets, nextWritingSet, retrievedGlyphs } from '../learning/writingProgress'
 import { languageById } from '../data/languages'
 import { db } from '../db/mandarinaDb'
@@ -15,7 +16,14 @@ interface JourneyStats {
   stashCount: number
   /** Marks in rows the learner cleared — read and checked, not just seen. */
   marksRead: number
+  /** Recalled well after a gap of days. */
+  wordsKnown: number
+  wordsLearning: number
+  wordsSlipping: number
 }
+
+/** Sessions that were lessons. Reviews, stash and writing rounds are not. */
+const LESSON_KINDS = new Set(['journey', 'mixed', 'comeback'])
 
 export function ProgressPage() {
   const { abilities, profile, stash, listeningSources, bossClears } = useAppState()
@@ -35,6 +43,9 @@ export function ProgressPage() {
     attempts: 0,
     stashCount: stash.length,
     marksRead: 0,
+    wordsKnown: 0,
+    wordsLearning: 0,
+    wordsSlipping: 0,
   })
   const [said, setSaid] = useState<string[]>([])
   const [writingRows, setWritingRows] = useState<Ability[]>([])
@@ -47,8 +58,15 @@ export function ProgressPage() {
         .where('languageId')
         .equals(profile.languageId)
         .toArray()
-      const done = sessions.filter((s) => s.endedAt).length
-      const attempts = await db.attempts.count()
+      const done = sessions.filter((s) => s.endedAt && LESSON_KINDS.has(s.kind)).length
+      // Practice in this language only.
+      const attempts = await db.attempts
+        .where('sessionId')
+        .anyOf(sessions.map((s) => s.id))
+        .count()
+      const firstDone = abilities.find((a) => a.id === 'talk-today')?.status === 'done'
+      const bank = await loadWordBank(profile.languageId, stash, firstDone, profile.register)
+      const inState = (state: string) => bank.words.filter((w) => w.state === state).length
       const lines = await loadSaidSentences(profile.languageId)
       const sets = writingSetsFor(profile.languageId)
       const clearedSets = await loadClearedSets(profile.languageId)
@@ -68,6 +86,9 @@ export function ProgressPage() {
           attempts,
           stashCount: stash.length,
           marksRead: retrievedGlyphs(sets, clearedSets).size,
+          wordsKnown: inState('known'),
+          wordsLearning: inState('learning'),
+          wordsSlipping: inState('slipping'),
         })
         setSaid(lines)
         setWritingRows(rows)
@@ -80,7 +101,7 @@ export function ProgressPage() {
     return () => {
       cancelled = true
     }
-  }, [profile.languageId, profile.scriptFamiliarity, stash.length, abilities])
+  }, [profile.languageId, profile.scriptFamiliarity, profile.register, stash, abilities])
 
   return (
     <div className="atmosphere-sunburst flex min-h-full flex-1 flex-col">
@@ -119,6 +140,13 @@ export function ProgressPage() {
         </div>
 
         <ul className="m-0 grid list-none gap-2 p-0">
+          <li className="rounded-2xl border-[2.5px] border-ink bg-paper/90 px-3.5 py-3 font-bold">
+            Words you remember after days away · {stats.wordsKnown}
+            <span className="block text-sm text-ink-soft">
+              {stats.wordsLearning} still settling
+              {stats.wordsSlipping > 0 ? ` · ${stats.wordsSlipping} slipping` : ''}
+            </span>
+          </li>
           <li className="rounded-2xl border-[2.5px] border-ink bg-paper/90 px-3.5 py-3 font-bold">
             Practice moments · {stats.attempts}
           </li>
