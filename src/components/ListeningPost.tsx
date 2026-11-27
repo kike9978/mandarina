@@ -411,8 +411,8 @@ function WordsCatcher({
           Words aboard
         </p>
         <div className="grid gap-1 text-sm font-bold text-ink-soft">
-          {lines.map((line) => (
-            <p key={line}>
+          {lines.map((line, index) => (
+            <p key={`${index}-${line}`}>
               <AidedText languageId={profile.languageId} text={line} />
             </p>
           ))}
@@ -542,6 +542,7 @@ function SourceSheet({
     { surface: string; gloss: string; reading?: string; exampleSentence?: string; abilityTag?: string }[] | null
   >(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [aboard, setAboard] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [copiedSearch, setCopiedSearch] = useState(false)
   const [coachOpen, setCoachOpen] = useState(false)
@@ -814,7 +815,10 @@ function SourceSheet({
                   setPreview(null)
                   setPaste('')
                   setCoachOpen(false)
-                  setMessage('Pack aboard — lines ready when you are.')
+                  setMessage(null)
+                  setAboard(
+                    `Pack aboard — ${preview.length} line${preview.length === 1 ? '' : 's'} ready when you are.`,
+                  )
                 }}
                 onSecondary={() => {
                   setPreview(null)
@@ -824,11 +828,23 @@ function SourceSheet({
             </div>
           )}
           {message && !preview && (
-            <p className="rounded-xl border-2 border-ink bg-[#e8fff4] p-2.5 font-extrabold">
+            <p
+              role="alert"
+              className="rounded-xl border-2 border-ink bg-[#fff3c4] p-2.5 font-extrabold"
+            >
               {message}
             </p>
           )}
         </div>
+      )}
+
+      {aboard && (
+        <p
+          role="status"
+          className="animate-pop-in rounded-xl border-2 border-ink bg-[#e8fff4] p-2.5 font-extrabold"
+        >
+          {aboard}
+        </p>
       )}
 
       <button

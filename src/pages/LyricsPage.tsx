@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { getPhraseUnit } from '../data/fixtures'
 import { languageById } from '../data/languages'
 import {
+  attachLyricWords,
   buildLyricsBrief,
   linesFromPaste,
   lyricLinePhrase,
@@ -123,8 +124,13 @@ export function LyricsPage() {
     )
   }
 
+  const sample = sampleLyricPack(profile.languageId)
+  const onSampleSong =
+    Boolean(stored?.lines.length) &&
+    stored!.lines.length === sample.lines.length &&
+    stored!.lines.every((line, i) => line === sample.lines[i])
+
   function useSample() {
-    const sample = sampleLyricPack(profile.languageId)
     setTitle(sample.title)
     setLinesText(sample.lines.join('\n'))
     setMessage(null)
@@ -136,11 +142,12 @@ export function LyricsPage() {
       setMessage(parsed.error ?? 'Nothing was imported.')
       return
     }
-    const pack = {
-      title: parsed.pack.title || stored?.title || '',
-      lines: parsed.pack.lines.length ? parsed.pack.lines : stored?.lines ?? [],
-      words: parsed.pack.words,
+    const attached = attachLyricWords(stored, parsed.pack)
+    if (attached.error || !attached.pack) {
+      setMessage(attached.error ?? 'Nothing was imported.')
+      return
     }
+    const pack = attached.pack
     await saveLyricsPack(profile.languageId, pack)
     setStored(pack)
     setPaste('')
@@ -206,52 +213,23 @@ export function LyricsPage() {
           <section className="grid gap-3">
             <h2 className="text-[1.15rem]">{stored.title || 'Untitled'}</h2>
             <ul className="m-0 grid list-none gap-2 p-0">
-              {stored.lines.map((line) => {
-                const parts = markLyricLine(line, newSurfaces)
-                const kept = lineAlreadyKept(line)
-                return (
-                  <li
-                    key={line}
-                    className="grid gap-2 rounded-xl border-[2.5px] border-ink bg-paper px-3 py-2.5 font-bold"
-                    dir={dir}
-                  >
-                    <p className="m-0 leading-snug">
-                      {parts.map((part, index) =>
-                        part.hit ? (
-                          <LyricHit
-                            key={`${part.text}-${index}`}
-                            languageId={profile.languageId}
-                            text={part.text}
-                            reading={readingFor(part.text)}
-                          />
-                        ) : (
-                          <span key={`${part.text}-${index}`}>{part.text}</span>
-                        ),
-                      )}
-                    </p>
-                    {kept ? (
-                      <p className="m-0 text-sm text-ink-soft">Already in your stash</p>
-                    ) : (
-                      <button
-                        type="button"
-                        className="inline-flex min-h-11 w-fit cursor-pointer items-center rounded-full border-[2.5px] border-ink bg-paper px-3 py-2 font-extrabold"
-                        onClick={() => {
-                          void addStash(lyricLinePhrase(line, stored.title)).then(
-                            () => {
-                              setMessage(
-                                'Stashed that line. It is not a success yet — you still have to build and say it.',
-                              )
-                            },
-                            () => setMessage('That line was not stashed.'),
-                          )
-                        }}
-                      >
-                        Stash this line
-                      </button>
-                    )}
-                  </li>
-                )
-              })}
+              {stored.lines.map((line, index) => (
+                <LyricLineRow
+                  key={`${index}-${line}`}
+                  languageId={profile.languageId}
+                  dir={dir}
+                  parts={markLyricLine(line, newSurfaces)}
+                  readingFor={readingFor}
+                  kept={lineAlreadyKept(line)}
+                  suggestedMeaning={stored.lineGlosses?.[line] ?? ''}
+                  onStash={(meaning) =>
+                    addStash(lyricLinePhrase(line, meaning)).then(
+                      () => setMessage('Stashed that line. It will come up when you practice your stash.'),
+                      () => setMessage('That line was not stashed.'),
+                    )
+                  }
+                />
+              ))}
             </ul>
 
             <h2 className="text-[1.15rem]">From these lyrics</h2>
@@ -283,16 +261,15 @@ export function LyricsPage() {
               placeholder="Paste the lyrics JSON"
               aria-label="Lyrics word paste"
             />
-            <button
-              type="button"
-              className="min-h-11 font-extrabold"
-              onClick={() => {
-                const sample = sampleLyricPack(profile.languageId)
-                setPaste(JSON.stringify(sample, null, 2))
-              }}
-            >
-              Try a {lang.name} word list
-            </button>
+            {onSampleSong && (
+              <button
+                type="button"
+                className="min-h-11 font-extrabold"
+                onClick={() => setPaste(JSON.stringify(sample, null, 2))}
+              >
+                Try a {lang.name} word list
+              </button>
+            )}
             <PrimaryCta onClick={() => void saveWords()}>Save these words</PrimaryCta>
 
             {presented.length > 0 && (
@@ -353,5 +330,97 @@ export function LyricsPage() {
         {message && <p className="font-bold">{message}</p>}
       </div>
     </div>
+  )
+}
+
+function LyricLineRow({
+  languageId,
+  dir,
+  parts,
+  readingFor,
+  kept,
+  suggestedMeaning,
+  onStash,
+}: {
+  languageId: string
+  dir?: 'rtl'
+  parts: { text: string; hit: boolean }[]
+  readingFor: (surface: string) => string | undefined
+  kept: boolean
+  suggestedMeaning: string
+  onStash: (meaning: string) => Promise<void>
+}) {
+  const [asking, setAsking] = useState(false)
+  const [meaning, setMeaning] = useState(suggestedMeaning)
+
+  return (
+    <li
+      className="grid gap-2 rounded-xl border-[2.5px] border-ink bg-paper px-3 py-2.5 font-bold"
+      dir={dir}
+    >
+      <p className="m-0 leading-snug">
+        {parts.map((part, index) =>
+          part.hit ? (
+            <LyricHit
+              key={`${part.text}-${index}`}
+              languageId={languageId}
+              text={part.text}
+              reading={readingFor(part.text)}
+            />
+          ) : (
+            <span key={`${part.text}-${index}`}>{part.text}</span>
+          ),
+        )}
+      </p>
+      {suggestedMeaning && (
+        <p className="m-0 text-sm text-ink-soft" dir="ltr">
+          “{suggestedMeaning}”
+        </p>
+      )}
+      {kept ? (
+        <p className="m-0 text-sm text-ink-soft">Already in your stash</p>
+      ) : asking ? (
+        <div className="grid gap-2" dir="ltr">
+          <label className="grid gap-1 text-sm font-extrabold">
+            What does this line mean?
+            <input
+              className="min-h-11 rounded-xl border-[2.5px] border-ink bg-paper px-3"
+              value={meaning}
+              onChange={(event) => setMeaning(event.target.value)}
+              placeholder="In English"
+              autoFocus
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-full border-[2.5px] border-ink bg-cyan px-3 py-2 font-extrabold disabled:cursor-not-allowed disabled:opacity-55"
+              disabled={!meaning.trim()}
+              onClick={() => void onStash(meaning).then(() => setAsking(false))}
+            >
+              Stash with this meaning
+            </button>
+            <button
+              type="button"
+              className="min-h-11 px-2 font-extrabold"
+              onClick={() => setAsking(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="inline-flex min-h-11 w-fit cursor-pointer items-center rounded-full border-[2.5px] border-ink bg-paper px-3 py-2 font-extrabold"
+          onClick={() => {
+            setMeaning((current) => current || suggestedMeaning)
+            setAsking(true)
+          }}
+        >
+          Stash this line
+        </button>
+      )}
+    </li>
   )
 }

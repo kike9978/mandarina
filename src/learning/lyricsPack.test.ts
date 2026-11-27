@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildUnitFromStash } from './templateBridge'
 import { acceptsImportedWord } from './readingAid'
 import {
+  attachLyricWords,
   buildLyricsBrief,
   linesFromPaste,
   lyricLinePhrase,
@@ -85,12 +86,14 @@ describe('from these lyrics', () => {
   })
 
   it('stashes a lyric line as the example so it can be built and said', () => {
-    const phrase = lyricLinePhrase('오늘은 날씨가 좋아요.', '아침')
+    const phrase = lyricLinePhrase('오늘은 날씨가 좋아요.', 'The weather is nice today.')
     expect(phrase.exampleSentence).toBe('오늘은 날씨가 좋아요.')
+    expect(phrase.gloss).toBe('The weather is nice today.')
     expect(phrase).not.toHaveProperty('outcome')
     const unit = buildUnitFromStash([{ id: 'line-1', ...phrase }], 'ko')
     expect(unit?.productionReady).toBe(true)
     expect(unit?.targetSentence).toBe('오늘은 날씨가 좋아요.')
+    expect(unit?.targetGloss).toBe('The weather is nice today.')
 
     const word = lyricWordPhrase({ surface: '날씨', gloss: 'weather', line: '오늘은 날씨가 좋아요.' })
     expect(word).not.toHaveProperty('exampleSentence')
@@ -120,5 +123,35 @@ describe('from these lyrics', () => {
         expect(acceptsImportedWord(id, word.surface, word.reading)).toBe(true)
       }
     }
+  })
+
+  it('keeps line meanings only for lines in the song', () => {
+    const parsed = parseLyricsPack(
+      JSON.stringify({
+        lines: ['Quiero agua.'],
+        lineGlosses: { 'Quiero agua.': 'I want water.', 'Otra línea.': 'Another line.' },
+        words: [{ surface: 'quiero', gloss: 'I want', line: 'Quiero agua.' }],
+      }),
+      'es',
+    )
+    expect(parsed.pack?.lineGlosses).toEqual({ 'Quiero agua.': 'I want water.' })
+    expect(sampleLyricPack('es').lineGlosses?.['Quiero agua.']).toBe('I want water.')
+  })
+
+  it('does not let a pasted word list replace the song already on the page', () => {
+    const mine = { title: 'Mi canción', lines: ['Hoy canto.', 'Quiero agua.'], words: [] }
+    const sample = sampleLyricPack('es')
+    const attached = attachLyricWords(mine, sample)
+    expect(attached.pack?.lines).toEqual(mine.lines)
+    expect(attached.pack?.title).toBe('Mi canción')
+    expect(attached.pack?.words.map((w) => w.surface)).toEqual(['quiero'])
+
+    const other = attachLyricWords(
+      { title: 'X', lines: ['Nada aquí.'], words: [] },
+      sample,
+    )
+    expect(other.error).toMatch(/different song/)
+
+    expect(attachLyricWords(null, sample).pack?.lines).toEqual(sample.lines)
   })
 })

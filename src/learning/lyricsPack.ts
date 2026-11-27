@@ -17,6 +17,8 @@ export interface LyricPack {
   title: string
   lines: string[]
   words: LyricWord[]
+  /** English meaning per lyric line, keyed by the line. Optional: the learner can type one instead. */
+  lineGlosses?: Record<string, string>
 }
 
 function settingsKey(languageId: string): string {
@@ -43,11 +45,12 @@ ${lyricBlock}
 
 Pick a few words worth keeping, not every word in the song. Cap at eight.
 Each word needs a surface, an English gloss, and the lyric line it came from.
+Also give each lyric line a short English meaning in lineGlosses, keyed by the exact line.
 When a new word sits next to one they already know, set relatedTo to that known surface.
 Japanese kanji need furigana, each Chinese character needs its own pinyin syllable, and beginner Arabic needs vowel marks. A word without that aid is dropped.
 Do not fetch the song.
 
-{"title","lines":["..."],"words":[{"surface","reading?","gloss","line","relatedTo?"}]}`
+{"title","lines":["..."],"lineGlosses":{"<line>":"..."},"words":[{"surface","reading?","gloss","line","relatedTo?"}]}`
 }
 
 export function parseLyricsPack(
@@ -91,7 +94,48 @@ export function parseLyricsPack(
   }
   if (!words.length) return { error: 'No playable words in that paste. Nothing was imported.' }
   const title = typeof row.title === 'string' ? row.title.trim() : ''
-  return { pack: { title, lines, words } }
+  const lineGlosses = readLineGlosses(row.lineGlosses, lines)
+  return { pack: { title, lines, words, ...(lineGlosses ? { lineGlosses } : {}) } }
+}
+
+function readLineGlosses(raw: unknown, lines: string[]): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const known = new Set(lines)
+  const out: Record<string, string> = {}
+  for (const [line, gloss] of Object.entries(raw as Record<string, unknown>)) {
+    const key = line.trim()
+    if (!known.has(key) || typeof gloss !== 'string' || !gloss.trim()) continue
+    out[key] = gloss.trim()
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+/**
+ * Words pasted for the song already on the page. A pack's own lines replace the
+ * song only when there is no song yet; otherwise words from another song are dropped.
+ */
+export function attachLyricWords(
+  stored: LyricPack | null,
+  pasted: LyricPack,
+): { pack?: LyricPack; error?: string } {
+  if (!stored?.lines.length) return { pack: pasted }
+  const kept = new Set(stored.lines)
+  const words = pasted.words.filter((word) => kept.has(word.line))
+  if (!words.length) {
+    return { error: 'Those words come from a different song. Nothing was imported.' }
+  }
+  const lineGlosses = { ...stored.lineGlosses }
+  for (const [line, gloss] of Object.entries(pasted.lineGlosses ?? {})) {
+    if (kept.has(line)) lineGlosses[line] = gloss
+  }
+  return {
+    pack: {
+      title: stored.title || pasted.title,
+      lines: stored.lines,
+      words,
+      ...(Object.keys(lineGlosses).length ? { lineGlosses } : {}),
+    },
+  }
 }
 
 export async function loadLyricsPack(languageId: string): Promise<LyricPack | null> {
@@ -113,6 +157,7 @@ export async function saveLyricsPack(languageId: string, pack: LyricPack): Promi
       title: pack.title,
       lines: pack.lines,
       words: pack.words.slice(0, LYRIC_WORD_CAP),
+      ...(pack.lineGlosses ? { lineGlosses: pack.lineGlosses } : {}),
     }),
   })
 }
@@ -134,7 +179,15 @@ export function mergeLyricSource(
   const words = (existing?.words ?? [])
     .filter((word) => kept.has(word.line))
     .slice(0, LYRIC_WORD_CAP)
-  return { title: source.title.trim(), lines, words }
+  const lineGlosses = Object.fromEntries(
+    Object.entries(existing?.lineGlosses ?? {}).filter(([line]) => kept.has(line)),
+  )
+  return {
+    title: source.title.trim(),
+    lines,
+    words,
+    ...(Object.keys(lineGlosses).length ? { lineGlosses } : {}),
+  }
 }
 
 export async function saveLyricLines(
@@ -195,10 +248,13 @@ export function lyricWordPhrase(word: LyricWord): {
   }
 }
 
-/** The lyric line is the example, so a later stash session can build and say it. */
+/**
+ * The lyric line is the example, so a later stash session can build and say it.
+ * The gloss is the line's meaning: a stash session shows it as the sentence's meaning.
+ */
 export function lyricLinePhrase(
   line: string,
-  title: string,
+  meaning: string,
 ): {
   surface: string
   gloss: string
@@ -207,7 +263,7 @@ export function lyricLinePhrase(
 } {
   return {
     surface: line,
-    gloss: title.trim() ? `from ${title.trim()}` : 'a lyric line',
+    gloss: meaning.trim(),
     exampleSentence: line,
     source: 'user',
   }
@@ -298,11 +354,23 @@ const LYRIC_SAMPLES: Record<LanguageId, LyricPack> = {
   },
 }
 
+/** English meaning of each sample line, in line order. */
+const LYRIC_SAMPLE_MEANINGS: Record<LanguageId, string[]> = {
+  ja: ['This morning is quiet.', 'I drink water.'],
+  zh: ['This morning is very quiet.', 'I want to drink water.'],
+  ko: ['The weather is nice today.', 'I look out the window.'],
+  ar: ['The weather is beautiful today.', 'I drink water.'],
+  es: ['Today the sky is clear.', 'I want water.'],
+  id: ['The sky is clear today.', 'I want water.'],
+}
+
 export function sampleLyricPack(languageId: LanguageId): LyricPack {
   const sample = LYRIC_SAMPLES[languageId]
+  const meanings = LYRIC_SAMPLE_MEANINGS[languageId]
   return {
     title: sample.title,
     lines: [...sample.lines],
     words: sample.words.map((word) => ({ ...word })),
+    lineGlosses: Object.fromEntries(sample.lines.map((line, i) => [line, meanings[i]])),
   }
 }

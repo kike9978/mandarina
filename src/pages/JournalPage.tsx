@@ -1,5 +1,6 @@
 import { NotebookPen } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { getPhraseUnit } from '../data/fixtures'
 import { GOALS, languageById } from '../data/languages'
 import { journalWords } from '../learning/journalWords'
@@ -9,6 +10,7 @@ import {
   buildJournalLineBrief,
   buildJournalPromptBrief,
   entrySentences,
+  insertJournalWord,
   loadJournalEntries,
   loadJournalPrompt,
   parseJournalNote,
@@ -16,6 +18,7 @@ import {
   reusedWordCount,
   saveJournalEntries,
   saveJournalPrompt,
+  spacesBetweenWords,
   suggestJournalPrompt,
   withJournalNote,
   type JournalEntry,
@@ -29,6 +32,8 @@ import { GuideBubble, PrimaryCta } from '../components/ui'
 export function JournalPage() {
   const { profile, stash } = useAppState()
   const guideName = useGuideName()
+  const navigate = useNavigate()
+  const editorRef = useRef<HTMLTextAreaElement>(null)
   const lang = languageById(profile.languageId)
   const unit = getPhraseUnit(profile.languageId, profile.register)
   const goalTitle = GOALS.find((goal) => goal.id === profile.goalId)?.title ?? 'Talk about daily life'
@@ -94,6 +99,17 @@ export function JournalPage() {
       ? buildJournalLineBrief({ languageName: lang.name, sentence: noteTarget })
       : ''
   const dir = profile.languageId === 'ar' ? 'rtl' : undefined
+
+  function insertWord(word: string) {
+    const el = editorRef.current
+    const cursor = el ? el.selectionStart : body.length
+    const next = insertJournalWord(body, cursor, word, spacesBetweenWords(profile.languageId))
+    setBody(next.body)
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(next.cursor, next.cursor)
+    })
+  }
 
   async function saveEntry() {
     const text = body.trim()
@@ -165,12 +181,15 @@ export function JournalPage() {
         {said === null ? (
           <p className="font-bold">Opening your journal…</p>
         ) : !ready ? (
-          <GuideBubble name={guideName}>
-            Finish a lesson first. There is no writing task yet — this page
-            stays empty until you can say a sentence.
-          </GuideBubble>
+          <div className="grid gap-3">
+            <GuideBubble name={guideName}>
+              The journal opens once you can say your first sentence. Finish
+              a lesson and come back to write with it.
+            </GuideBubble>
+            <PrimaryCta onClick={() => navigate('/')}>Go to my lesson</PrimaryCta>
+          </div>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+          <div className="grid gap-3">
             <div className="grid gap-3">
               <GuideBubble name={guideName}>
                 Write in {lang.name}. The prompt is one ask your words can
@@ -179,7 +198,49 @@ export function JournalPage() {
               <p className="rounded-xl border-[2.5px] border-ink bg-paper px-3 py-2.5 font-bold">
                 {prompt}
               </p>
+              <section className="grid gap-2" aria-label="Words you can use">
+                <h2 className="text-[1.05rem]">Words you can use</h2>
+                <p className="m-0 text-sm font-bold text-ink-soft">Tap one to put it in your entry.</p>
+                <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+                  {knownSentences.map((sentence) => (
+                    <li key={sentence}>
+                      <button
+                        type="button"
+                        className="min-h-11 rounded-xl border-2 border-ink bg-paper px-3 py-1.5 text-left font-bold"
+                        dir={dir}
+                        onClick={() => insertWord(sentence)}
+                      >
+                        {unit?.sentenceParts && sentence === unit.targetSentence ? (
+                          <RubyText parts={unit.sentenceParts} dir={dir} />
+                        ) : readingSpans(profile.languageId, sentence) ? (
+                          <AidedText languageId={profile.languageId} text={sentence} />
+                        ) : (
+                          sentence
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                  {words.map((word) => (
+                    <li key={word.surface}>
+                      <button
+                        type="button"
+                        className="grid min-h-11 rounded-xl border-2 border-ink bg-paper px-3 py-1.5 text-left font-bold"
+                        onClick={() => insertWord(word.surface)}
+                        aria-label={`Add ${word.surface} (${word.gloss})`}
+                      >
+                        <AidedText
+                          languageId={profile.languageId}
+                          text={word.surface}
+                          reading={word.reading}
+                        />
+                        <span className="text-xs text-ink-soft">{word.gloss}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
               <textarea
+                ref={editorRef}
                 className="min-h-32 rounded-xl border-[2.5px] border-ink bg-paper p-3 font-bold"
                 value={body}
                 onChange={(event) => setBody(event.target.value)}
@@ -244,6 +305,12 @@ export function JournalPage() {
                           setNotePaste('')
                         }}
                       >
+                        <time
+                          dateTime={entry.createdAt}
+                          className="text-xs font-extrabold tracking-wide uppercase opacity-75"
+                        >
+                          {formatEntryDate(entry.createdAt)}
+                        </time>
                         <span dir={dir}>{entry.body}</span>
                         <span className="text-sm text-ink-soft">{entry.prompt}</span>
                       </button>
@@ -313,44 +380,21 @@ export function JournalPage() {
               {message && <p className="font-bold">{message}</p>}
             </div>
 
-            <aside className="grid h-fit gap-2 rounded-[22px] border-[3px] border-ink bg-paper/90 p-3">
-              <h2 className="text-[1.05rem]">Words you can use</h2>
-              <ul className="m-0 grid list-none gap-2 p-0">
-                {knownSentences.map((sentence) => (
-                  <li
-                    key={sentence}
-                    className="rounded-xl border-2 border-ink bg-paper px-3 py-2 font-bold"
-                    dir={dir}
-                  >
-                    {unit?.sentenceParts && sentence === unit.targetSentence ? (
-                      <RubyText parts={unit.sentenceParts} dir={dir} />
-                    ) : readingSpans(profile.languageId, sentence) ? (
-                      <AidedText languageId={profile.languageId} text={sentence} />
-                    ) : (
-                      sentence
-                    )}
-                  </li>
-                ))}
-                {words.map((word) => (
-                  <li
-                    key={word.surface}
-                    className="rounded-xl border-2 border-ink bg-paper px-3 py-2 font-bold"
-                  >
-                    <AidedText
-                      languageId={profile.languageId}
-                      text={word.surface}
-                      reading={word.reading}
-                    />
-                    <p className="m-0 text-sm text-ink-soft">{word.gloss}</p>
-                  </li>
-                ))}
-              </ul>
-            </aside>
           </div>
         )}
       </div>
     </div>
   )
+}
+
+function formatEntryDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  })
 }
 
 function SentencePicker({

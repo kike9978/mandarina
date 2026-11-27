@@ -22,6 +22,36 @@ export function SourcePlayer({
     )
   }
 
+  if (playable.kind === 'page') {
+    // Not playable here, so opening it is not listening. The learner says when they have.
+    return (
+      <div className="grid gap-2 rounded-xl border-2 border-ink bg-[#fff3c4] p-3">
+        <p className="font-bold">This link won&apos;t play inside Mandarina — open it outside.</p>
+        <a
+          href={playable.href}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex w-fit items-center gap-1.5 font-extrabold text-ink no-underline"
+        >
+          <ExternalLink size={16} strokeWidth={2.25} aria-hidden />
+          Open outside
+        </a>
+        {onPlay && !started && (
+          <button
+            type="button"
+            className="w-fit min-h-11 rounded-full border-[2.5px] border-ink bg-paper px-3 py-2 font-extrabold"
+            onClick={() => {
+              setStarted(true)
+              onPlay()
+            }}
+          >
+            I listened
+          </button>
+        )}
+      </div>
+    )
+  }
+
   const start = () => {
     if (!started) {
       setStarted(true)
@@ -56,7 +86,7 @@ export function SourcePlayer({
         >
           <track kind="captions" />
         </audio>
-      ) : playable.embedSrc ? (
+      ) : (
         <div className="overflow-hidden rounded-[22px] border-4 border-orange bg-ink shadow-chunky">
           <iframe
             title={title}
@@ -67,10 +97,6 @@ export function SourcePlayer({
             referrerPolicy="strict-origin-when-cross-origin"
           />
         </div>
-      ) : (
-        <p className="rounded-xl border-2 border-ink bg-[#fff3c4] p-3 font-bold">
-          This link won&apos;t sit inside the frame — open it outside.
-        </p>
       )}
       <a
         href={playable.href}

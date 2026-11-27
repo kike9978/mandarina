@@ -105,6 +105,27 @@ export function applyJournalPrompt(prompt: string): { body: string; prompt: stri
   return { body: '', prompt }
 }
 
+/** Japanese and Chinese run words together; the other journal languages put spaces between them. */
+export function spacesBetweenWords(languageId: string): boolean {
+  return languageId !== 'ja' && languageId !== 'zh'
+}
+
+/** Put a tapped word into the draft at the cursor, spacing it when the language uses spaces. */
+export function insertJournalWord(
+  body: string,
+  cursor: number,
+  word: string,
+  spaced: boolean,
+): { body: string; cursor: number } {
+  const at = Math.max(0, Math.min(cursor, body.length))
+  const before = body.slice(0, at)
+  const after = body.slice(at)
+  const lead = spaced && before && !/\s$/.test(before) ? ' ' : ''
+  const trail = spaced && after && !/^[\s.,!?;:]/.test(after) ? ' ' : ''
+  const inserted = `${lead}${word}${trail}`
+  return { body: `${before}${inserted}${after}`, cursor: at + lead.length + word.length }
+}
+
 export function entrySentences(body: string): string[] {
   return body
     .split(/\n+|(?<=[。．.!?？])\s*/u)

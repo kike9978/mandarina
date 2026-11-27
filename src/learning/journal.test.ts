@@ -3,6 +3,7 @@ import {
   applyJournalPrompt,
   buildJournalPromptBrief,
   entrySentences,
+  insertJournalWord,
   parseJournalNote,
   parseJournalPrompt,
   reusedWordCount,
@@ -94,5 +95,12 @@ describe('journal', () => {
       '오늘은 일해요.',
       '창밖을 봐요.',
     ])
+  })
+
+  it('puts a tapped word at the cursor, spacing it only where the language uses spaces', () => {
+    expect(insertJournalWord('Hoy', 3, 'trabajo', true)).toEqual({ body: 'Hoy trabajo', cursor: 11 })
+    expect(insertJournalWord('Hoy .', 4, 'trabajo', true)).toEqual({ body: 'Hoy trabajo.', cursor: 11 })
+    expect(insertJournalWord('', 0, 'Hoy', true)).toEqual({ body: 'Hoy', cursor: 3 })
+    expect(insertJournalWord('今日は', 3, '仕事', false)).toEqual({ body: '今日は仕事', cursor: 5 })
   })
 })

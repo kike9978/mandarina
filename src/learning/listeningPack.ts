@@ -101,7 +101,7 @@ export function parseSourceItems(
       dropped,
       error:
         slotsLeft <= 0
-          ? 'This stop already has two listens.'
+          ? `This stop already has ${MAX_POSTS_PER_STOP} listens.`
           : skippedDuplicate > 0
             ? `Those ${skippedDuplicate} were already aboard.`
             : 'Hmm — no playable listens in that pack (each needs an https link)',
