@@ -3,6 +3,7 @@ import { PHRASE_UNITS, SCRIPT_SESSION_STEPS, buildAbilities, type Ability } from
 import { LANGUAGES, SCRIPT_GLYPHS, type LanguageId } from '../data/languages'
 import { db } from './mandarinaDb'
 import type { DbFsrsCard, DbItem, Facet } from './types'
+import { loadClearedSets } from '../learning/writingProgress'
 
 const FACETS: Facet[] = [
   'recognition',
@@ -153,6 +154,15 @@ export async function loadAbilitiesForProfile(
   scriptFamiliarity: string,
 ): Promise<Ability[]> {
   await syncAbilitiesForProfile(languageId, scriptFamiliarity)
+  // Before writing sets opened phrases, a learner could clear sets and stay
+  // locked. A retrieved set means the warm-up is done.
+  if ((await loadClearedSets(languageId)).length > 0) {
+    const scriptId = `${languageId}:script-basics`
+    const row = await db.abilities.get(scriptId)
+    if (row && row.status !== 'done') {
+      await db.abilities.update(scriptId, { status: 'done' })
+    }
+  }
   const built = buildAbilities(
     languageId,
     scriptFamiliarity as 'new' | 'some' | 'comfortable',
