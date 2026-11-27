@@ -7,6 +7,7 @@ import {
   hideArabicVowels,
   hideRetrievedAid,
   lockedWritingSets,
+  writingSetSteps,
   nextWritingSet,
   skippedSets,
 } from './writingProgress'
@@ -81,6 +82,24 @@ describe('writing sets', () => {
     expect(first.choices.indexOf(set.marks[0].reading)).not.toBe(
       last.choices.indexOf(set.marks[0].reading),
     )
+  })
+
+  it('shows real row states on the writing rail', () => {
+    const sets = writingSetsFor('ja')
+    const fresh = writingSetSteps(sets, [], 'new')
+    expect(fresh.map((step) => step.state)).toEqual(['active', 'locked', 'locked'])
+    expect(fresh[0].label).toBe('あ row')
+    const after = writingSetSteps(sets, [sets[0].id], 'new')
+    expect(after.map((step) => [step.label, step.state])).toEqual([
+      ['あ row', 'completed'],
+      ['か row', 'active'],
+      [sets[2].title, 'locked'],
+      [sets[3].title, 'locked'],
+    ])
+    const some = writingSetSteps(sets, [], 'some')
+    expect(some[0]).toMatchObject({ id: sets[2].id, state: 'active' })
+    const all = writingSetSteps(sets, sets.map((set) => set.id), 'new')
+    expect(all.every((step) => step.state === 'completed')).toBe(true)
   })
 
   it('hides the reading on a later mark and asks for the glyph', () => {

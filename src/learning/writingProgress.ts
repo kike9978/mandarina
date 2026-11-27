@@ -1,3 +1,4 @@
+import type { PathNodeState } from '../data/fixtures'
 import type { ScriptFamiliarity } from '../data/languages'
 import type { WritingMark, WritingSet } from '../data/writingCharts'
 import type { RubySpan } from './ruby'
@@ -25,6 +26,35 @@ export function nextWritingSet(
   )
   if (index < 0) return null
   return { set: sets[index], index }
+}
+
+/**
+ * Journey's writing rail: the rows as they really stand. Cleared rows are done,
+ * the next row is active, the rest are locked. Rows skipped by familiarity stay
+ * locked — skipping is not knowing them. Shows the row just cleared, the next
+ * row, and a couple ahead so a long chart stays short.
+ */
+export function writingSetSteps(
+  sets: WritingSet[],
+  cleared: readonly string[],
+  familiarity: ScriptFamiliarity,
+  ahead = 2,
+): { id: string; number: number; label: string; state: PathNodeState }[] {
+  const next = nextWritingSet(sets, cleared, familiarity)
+  const steps = sets.map((set, index) => ({
+    id: set.id,
+    number: index + 1,
+    label: set.title,
+    state: (cleared.includes(set.id)
+      ? 'completed'
+      : index === next?.index
+        ? 'active'
+        : 'locked') as PathNodeState,
+  }))
+  if (!next) return steps.slice(-(ahead + 1))
+  // The row just before the active one shows only if it was really cleared.
+  const from = steps[next.index - 1]?.state === 'completed' ? next.index - 1 : next.index
+  return steps.slice(from, next.index + ahead + 1)
 }
 
 export function lockedWritingSets(

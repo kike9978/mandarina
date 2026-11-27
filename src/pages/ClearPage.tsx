@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clearJourneyUnit } from '../learning/journeyPack'
-import { rememberSaidSentence } from '../learning/saidSentences'
+import { loadOutcome, type SessionOutcome } from '../learning/sessionOutcome'
 import { useAppState } from '../state/AppState'
 import { CheckpointBadge, PrimaryCta } from '../components/ui'
 
@@ -10,26 +10,33 @@ export function ClearPage() {
   const { resetSession, profile, activeUnit, sessionKind } = useAppState()
   const today = new Date().toLocaleDateString()
   const isStash = sessionKind === 'stash' || sessionKind === 'listen'
-  const [bossSkipped] = useState(() => {
-    const skipped = sessionStorage.getItem('mandarina-boss-skipped') === '1'
-    if (skipped) sessionStorage.removeItem('mandarina-boss-skipped')
-    return skipped
-  })
-  const [said] = useState(() => {
-    const line = sessionStorage.getItem('mandarina-said-sentence')
-    if (line) sessionStorage.removeItem('mandarina-said-sentence')
-    return line
-  })
+  const unitId = activeUnit?.id ?? null
+  // undefined while loading, so the page never flashes the wrong line.
+  const [outcome, setOutcome] = useState<SessionOutcome | null | undefined>(undefined)
+
+  useEffect(() => {
+    if (!unitId) return
+    let cancel = false
+    void loadOutcome(unitId).then((found) => {
+      if (!cancel) setOutcome(found)
+    })
+    return () => {
+      cancel = true
+    }
+  }, [unitId])
+
+  const said = outcome?.said ?? null
+  const bossSkipped = Boolean(outcome?.bossSkipped)
 
   useEffect(() => {
     if (!said) return
-    void rememberSaidSentence(profile.languageId, said)
     if (activeUnit?.id.startsWith('journey:') && said === activeUnit.targetSentence) {
       void clearJourneyUnit(profile.languageId, activeUnit.id)
     }
   }, [activeUnit, profile.languageId, said])
 
   const produced = said && !bossSkipped ? said : null
+  if (unitId && outcome === undefined) return null
 
   return (
     <div className="atmosphere-mint flex min-h-full flex-1 flex-col">

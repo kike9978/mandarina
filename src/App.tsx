@@ -13,8 +13,6 @@ import { JournalPage } from './pages/JournalPage'
 import { LyricsPage } from './pages/LyricsPage'
 import { SessionPage } from './pages/SessionPage'
 import { ClearPage } from './pages/ClearPage'
-import { ScriptSessionPage } from './pages/ScriptSessionPage'
-import { ScriptClearPage } from './pages/ScriptClearPage'
 import { WritingChartPage } from './pages/WritingChartPage'
 import { ScriptSetPage } from './pages/ScriptSetPage'
 
@@ -104,16 +102,8 @@ export default function App() {
             </Gate>
           }
         />
-        <Route
-          path="/script"
-          element={
-            <Gate onboarded={onboarded}>
-              <AppShell hideNav>
-                <ScriptSessionPage />
-              </AppShell>
-            </Gate>
-          }
-        />
+        {/* The old 6-step warm-up is retired: writing lives in sets. */}
+        <Route path="/script" element={<Navigate to="/script-set" replace />} />
         <Route
           path="/chart"
           element={
@@ -124,16 +114,7 @@ export default function App() {
             </Gate>
           }
         />
-        <Route
-          path="/script-clear"
-          element={
-            <Gate onboarded={onboarded}>
-              <AppShell hideNav>
-                <ScriptClearPage />
-              </AppShell>
-            </Gate>
-          }
-        />
+        <Route path="/script-clear" element={<Navigate to="/script-set" replace />} />
         <Route
           path="/*"
           element={

@@ -45,6 +45,7 @@ import {
   listDueFacets,
 } from '../learning/fsrsAdapter'
 import { clipTranscript } from '../learning/transcript'
+import { clearOutcome } from '../learning/sessionOutcome'
 import {
   attachComebacks,
   composeJourneyOrder,
@@ -441,6 +442,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       : getPhraseUnit(profile.languageId)
     if (!seed) return
 
+    void clearOutcome()
     setSessionStarted(true)
     setSessionCleared(false)
     const dueRows = await listDueFacets(profile.languageId, COMEBACK_CAP)
@@ -507,6 +509,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const kind: SessionKind = opts?.listenSourceId ? 'listen' : 'stash'
       const order =
         unit.productionReady === false ? STASH_LIGHT_ORDER : JOURNEY_ORDER
+      void clearOutcome()
       setSessionStarted(true)
       setSessionCleared(false)
       setMomentum(false)
@@ -574,6 +577,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       order.splice(clearAt >= 0 ? clearAt : order.length, 0, 'boss')
     }
 
+    void clearOutcome()
     setSessionStarted(true)
     setSessionCleared(false)
     setMomentum(true)

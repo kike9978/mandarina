@@ -11,7 +11,6 @@ export function PracticePage() {
   const navigate = useNavigate()
   const {
     startSession,
-    startScriptSession,
     startStashSession,
     startBossSession,
     bossReady,
@@ -124,16 +123,13 @@ export function PracticePage() {
         <button
           type="button"
           className="flex w-full items-center gap-3 rounded-[22px] border-[3px] border-ink bg-paper px-4 py-4 text-left shadow-chunky"
-          onClick={() => {
-            startScriptSession()
-            navigate('/script')
-          }}
+          onClick={() => navigate('/script-set')}
         >
           <Pencil className="size-6 shrink-0" strokeWidth={2.25} aria-hidden />
           <span className="grid gap-0.5">
-            <strong className="text-lg">{isLatin ? 'Sounds & spelling' : 'Trace the marks'}</strong>
+            <strong className="text-lg">{isLatin ? 'Sounds & spelling' : 'Next writing set'}</strong>
             <span className="text-sm font-bold text-ink-soft">
-              {ortho} · see, hear, trace, use
+              {ortho} · see each mark, then check
             </span>
           </span>
         </button>

@@ -8,6 +8,13 @@ I used the app as a learner would, in a real (headless) browser against `npm run
 Caveat: the headless browser had no CJK fonts installed, so kana showed as boxes in screenshots. I read all text from the DOM, and real devices will render it fine. Also, the browser has no microphone and no speech synthesis, so I did not test the mic or TTS.
 
 > **Status:** P1–P3 below are fixed (same day). Writing checks now use a random choice order with random lures and a shuffled check order. New sets open with a See card for each mark. A miss names the answer. Say It and the scene accept kana, kana/kanji mixes, and pinyin with or without tones (a wrong tone still fails).
+>
+> **Also fixed:** P6, P8 and P9.
+> - **P6:** the Say It line and a scene skip are stored in the app's database. "I can say …" and the Journal now survive a reload or resume.
+> - **P8:** `/script` and `/script-clear` redirect to the set flow. Practice and Journey point there too, and Journey's writing track shows the real rows.
+> - **P9:** Progress counts finished lessons. It ticks only the writing rows you actually cleared and shows marks you can read from those rows. "You can now…" appears only when there's something under it.
+>
+> Tracing (the drawing step) only lived in the old flow, so it can't be reached for now. `ScriptSessionPage.tsx` and `WriteCanvas.tsx` are still in the repo, ready to bring tracing into the set flow.
 
 ---
 

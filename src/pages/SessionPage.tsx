@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { type PhraseUnit } from '../data/fixtures'
 import { languageById } from '../data/languages'
 import { buildLineCheckBrief, missFacet, parseLineCheck } from '../learning/lineCheck'
+import { rememberSaidSentence } from '../learning/saidSentences'
+import { noteBossSkipped, noteSaid } from '../learning/sessionOutcome'
 import { saidTarget, samePhrase, sentencePlaceholder } from '../learning/templateBridge'
 import { speakText, ttsLangFor } from '../learning/tts'
 import { useAppState, useGuideName } from '../state/AppState'
@@ -127,8 +129,8 @@ export function SessionPage() {
               recordBossClear()
               advanceFrom('boss')
             }}
-            onSkip={() => {
-              sessionStorage.setItem('mandarina-boss-skipped', '1')
+            onSkip={async () => {
+              await noteBossSkipped(unit.id)
               void advanceFrom('boss')
             }}
             onAttempt={(outcome, used) => {
@@ -828,10 +830,12 @@ function SayIt({ onNext }: { onNext: () => void }) {
         />
       )}
       <PrimaryCta
-        onClick={() => {
+        onClick={async () => {
           if (ok) {
             log('success')
-            sessionStorage.setItem('mandarina-said-sentence', unit.targetSentence)
+            // Credit lands now, so a reload before the clear page can't lose it.
+            await rememberSaidSentence(profile.languageId, unit.targetSentence)
+            await noteSaid(unit.id, unit.targetSentence)
             onNext()
           } else {
             setFailed(true)

@@ -135,7 +135,7 @@ export function HomePage() {
       navigate('/session')
       return
     }
-    if (plan.route === '/script') {
+    if (plan.route === '/script-set') {
       navigate('/script-set')
       return
     }

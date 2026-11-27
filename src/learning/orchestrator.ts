@@ -17,7 +17,7 @@ export type PlanKind =
 
 export interface DailyPlan {
   kind: PlanKind
-  route: '/script' | '/session' | '/stash'
+  route: '/script-set' | '/session' | '/stash'
   headline: string
   body: string
   ctaLabel: string
@@ -72,9 +72,9 @@ export function decideDailyPlan(input: {
   if (scriptBlocksPhrases) {
     return withExtras({
       kind: 'script',
-      route: '/script',
+      route: '/script-set',
       headline: 'Warm up the writing first',
-      body: 'A short path through see → hear → spot → match → practice → use.',
+      body: 'Meet a few marks, then check them. Clearing the first set opens phrases.',
       ctaLabel: 'Start warm-up',
     })
   }
@@ -141,7 +141,7 @@ export function decideDailyPlan(input: {
 
   return withExtras({
     kind: 'script',
-    route: '/script',
+    route: '/script-set',
     headline: 'Keep skills warm',
     body: 'Phrase units for this language are expanding — sounds practice is ready now.',
     ctaLabel: 'Practice sounds',

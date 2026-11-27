@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { PLAYABLE_ABILITY_IDS } from '../data/fixtures'
+import { PLAYABLE_ABILITY_IDS, type Ability } from '../data/fixtures'
+import { writingSetsFor } from '../data/writingCharts'
 import { loadSaidSentences } from '../learning/saidSentences'
+import { loadClearedSets, nextWritingSet, retrievedGlyphs } from '../learning/writingProgress'
 import { languageById } from '../data/languages'
 import { db } from '../db/mandarinaDb'
 import { useAppState, useGuideName } from '../state/AppState'
@@ -11,7 +13,8 @@ interface JourneyStats {
   sessionsDone: number
   attempts: number
   stashCount: number
-  written: number
+  /** Marks in rows the learner cleared — read and checked, not just seen. */
+  marksRead: number
 }
 
 export function ProgressPage() {
@@ -26,16 +29,16 @@ export function ProgressPage() {
   const playable = abilities.filter((a) =>
     (PLAYABLE_ABILITY_IDS as readonly string[]).includes(a.id),
   )
-  const cleared = playable.filter((a) => a.status === 'done').length
-  const scriptAbilities = playable.filter((a) => a.kind === 'script')
   const speakAbilities = playable.filter((a) => a.kind !== 'script')
   const [stats, setStats] = useState<JourneyStats>({
     sessionsDone: 0,
     attempts: 0,
     stashCount: stash.length,
-    written: 0,
+    marksRead: 0,
   })
   const [said, setSaid] = useState<string[]>([])
+  const [writingRows, setWritingRows] = useState<Ability[]>([])
+  const [rowCount, setRowCount] = useState({ cleared: 0, total: 0 })
 
   useEffect(() => {
     let cancelled = false
@@ -46,27 +49,38 @@ export function ProgressPage() {
         .toArray()
       const done = sessions.filter((s) => s.endedAt).length
       const attempts = await db.attempts.count()
-      const writingWins = await db.attempts
-        .filter((a) => a.facet === 'writing' && a.outcome === 'success')
-        .toArray()
-      const written = new Set(
-        writingWins.map((a) => a.itemId).filter(Boolean),
-      ).size
       const lines = await loadSaidSentences(profile.languageId)
+      const sets = writingSetsFor(profile.languageId)
+      const clearedSets = await loadClearedSets(profile.languageId)
+      const next = nextWritingSet(sets, clearedSets, profile.scriptFamiliarity)
+      // Only rows actually cleared get a check. The next row is in progress.
+      const rows: Ability[] = [
+        ...sets
+          .filter((set) => clearedSets.includes(set.id))
+          .map((set) => ({ id: set.id, title: set.title, status: 'done' as const, kind: 'script' as const })),
+        ...(next
+          ? [{ id: next.set.id, title: `Next: ${next.set.title}`, status: 'partial' as const, kind: 'script' as const }]
+          : []),
+      ]
       if (!cancelled) {
         setStats({
           sessionsDone: done,
           attempts,
           stashCount: stash.length,
-          written,
+          marksRead: retrievedGlyphs(sets, clearedSets).size,
         })
         setSaid(lines)
+        setWritingRows(rows)
+        setRowCount({
+          cleared: sets.filter((set) => clearedSets.includes(set.id)).length,
+          total: sets.length,
+        })
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [profile.languageId, stash.length, abilities])
+  }, [profile.languageId, profile.scriptFamiliarity, stash.length, abilities])
 
   return (
     <div className="atmosphere-sunburst flex min-h-full flex-1 flex-col">
@@ -75,9 +89,8 @@ export function ProgressPage() {
           Progress
         </p>
         <h1>
-          {lang.name} · {cleared} lesson{cleared === 1 ? '' : 's'} cleared
+          {lang.name} · {stats.sessionsDone} lesson{stats.sessionsDone === 1 ? '' : 's'} finished
         </h1>
-        <p className="leading-snug font-bold text-ink-soft">You can now…</p>
         <GuideBubble name={guideName}>
           {lang.orthographyMode === 'latin-sounds'
             ? 'Phrases lead. Sounds & spelling are optional polish — not a second alphabet.'
@@ -107,9 +120,6 @@ export function ProgressPage() {
 
         <ul className="m-0 grid list-none gap-2 p-0">
           <li className="rounded-2xl border-[2.5px] border-ink bg-paper/90 px-3.5 py-3 font-bold">
-            Paths finished · {stats.sessionsDone}
-          </li>
-          <li className="rounded-2xl border-[2.5px] border-ink bg-paper/90 px-3.5 py-3 font-bold">
             Practice moments · {stats.attempts}
           </li>
           <li className="rounded-2xl border-[2.5px] border-ink bg-paper/90 px-3.5 py-3 font-bold">
@@ -120,8 +130,8 @@ export function ProgressPage() {
           </li>
           <li className="rounded-2xl border-[2.5px] border-ink bg-paper/90 px-3.5 py-3 font-bold">
             {lang.orthographyMode === 'latin-sounds'
-              ? `Spellings you can write · ${stats.written}`
-              : `Marks you can write · ${stats.written}`}
+              ? `Sounds you can read · ${stats.marksRead}`
+              : `Marks you can read · ${stats.marksRead}`}
           </li>
         </ul>
 
@@ -130,8 +140,14 @@ export function ProgressPage() {
             ? 'Sounds & spelling'
             : 'Writing system'}
         </h2>
-        <AbilityList abilities={scriptAbilities} />
+        <p className="leading-snug font-bold text-ink-soft">
+          {rowCount.cleared} of {rowCount.total} sets cleared
+        </p>
+        <AbilityList abilities={writingRows} />
         <h2 className="text-lg">Speaking</h2>
+        {said.length > 0 && (
+          <p className="leading-snug font-bold text-ink-soft">You can now…</p>
+        )}
         {said.length > 0 && (
           <ul className="m-0 grid list-none gap-2 p-0">
             {said.map((line) => (

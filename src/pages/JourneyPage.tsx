@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getPhraseUnit } from '../data/fixtures'
-import { hasWritingChart } from '../data/writingCharts'
+import { hasWritingChart, writingSetsFor } from '../data/writingCharts'
+import { loadClearedSets, writingSetSteps } from '../learning/writingProgress'
 import { languageById, orthographyLabel } from '../data/languages'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
@@ -11,13 +13,11 @@ export function JourneyPage() {
   const navigate = useNavigate()
   const {
     steps,
-    scriptSteps,
     profile,
     needsScriptFirst,
     activeUnit,
     sessionStarted,
     sessionCleared,
-    scriptSessionStarted,
     startSession,
     abilities,
   } = useAppState()
@@ -31,6 +31,20 @@ export function JourneyPage() {
   const talkDone = abilities.find((a) => a.id === 'talk-today')?.status === 'done'
   const scriptDone =
     abilities.find((a) => a.id === 'script-basics')?.status === 'done'
+  const [writingSteps, setWritingSteps] = useState<ReturnType<typeof writingSetSteps>>([])
+
+  useEffect(() => {
+    let cancel = false
+    void loadClearedSets(profile.languageId).then((cleared) => {
+      if (cancel) return
+      setWritingSteps(
+        writingSetSteps(writingSetsFor(profile.languageId), cleared, profile.scriptFamiliarity),
+      )
+    })
+    return () => {
+      cancel = true
+    }
+  }, [profile.languageId, profile.scriptFamiliarity])
 
   return (
     <div className="atmosphere-split flex min-h-full w-full min-w-0 max-w-full flex-1 flex-col">
@@ -106,12 +120,12 @@ export function JourneyPage() {
             {scriptDone ? ' · warm-up done' : ''}
           </p>
           <PathMap
-            steps={scriptSteps}
-            onSelect={
-              scriptSessionStarted
-                ? () => navigate('/script')
-                : undefined
-            }
+            steps={writingSteps}
+            onSelect={(id) => {
+              if (writingSteps.find((step) => step.id === id)?.state === 'active') {
+                navigate('/script-set')
+              }
+            }}
           />
           {hasWritingChart(profile.languageId) && (
             <button

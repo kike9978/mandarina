@@ -24,7 +24,7 @@ describe('decideDailyPlan', () => {
       stashCount: 0,
     })
     expect(plan.kind).toBe('script')
-    expect(plan.route).toBe('/script')
+    expect(plan.route).toBe('/script-set')
   })
 
   it('uses welcome_back after long absence with dues', () => {
