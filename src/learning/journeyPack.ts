@@ -1,6 +1,7 @@
 import type { PhraseUnit, RubySpan, SpotChunk, UnitItem } from '../data/fixtures'
 import { BUILT_IN_LESSONS } from '../data/lessonPath'
 import { languageById, type LanguageId } from '../data/languages'
+import type { Register } from '../data/register'
 import { db } from '../db/mandarinaDb'
 import { acceptsImportedWord } from './readingAid'
 import { languageLockLine } from './tutorPack'
@@ -123,6 +124,33 @@ Japanese kanji need furigana, each Chinese character needs its own pinyin syllab
 {"language":"${languageName}","units":[{"title","sentence","gloss","chunks":["..."],"ask","askGloss","lure","boss","reading?"}]}`
 }
 
+/** Other names a chat may use for each language: short forms and the language's own name. */
+const LANGUAGE_ALIASES: Record<string, string[]> = {
+  japanese: ['nihongo', '日本語'],
+  'mandarin chinese': ['mandarin', 'chinese', 'simplified chinese', 'putonghua', '中文', '普通话', '汉语', '漢語'],
+  korean: ['hangul', '한국어', '한국말'],
+  arabic: ['modern standard arabic', 'msa', 'العربية', 'عربي'],
+  indonesian: ['bahasa indonesia', 'bahasa', 'indonesia'],
+  spanish: ['español', 'espanol', 'castellano'],
+}
+
+function normName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s*\(.*\)\s*$/, '').replace(/\s+/g, ' ')
+}
+
+/** True when a reply names the same language, in English or its own name. */
+export function sameLanguageName(named: string, languageName: string): boolean {
+  const a = normName(named)
+  const b = normName(languageName)
+  if (a === b) return true
+  const aliases = LANGUAGE_ALIASES[b]
+  if (aliases?.includes(a)) return true
+  // A custom language typed by the learner matches its own aliases list too.
+  return Object.entries(LANGUAGE_ALIASES).some(
+    ([main, list]) => (main === a || list.includes(a)) && (main === b || list.includes(b)),
+  )
+}
+
 const HAN = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/
 
 /** The sentence's reading spans, kept only when they rebuild the sentence and every kanji/hanzi has a reading. */
@@ -183,7 +211,7 @@ export function parseJourneyPack(
   }
   const pack = value as Record<string, unknown>
   const named = typeof pack.language === 'string' ? pack.language.trim() : languageName
-  if (named.toLowerCase() !== languageName.trim().toLowerCase()) {
+  if (!sameLanguageName(named, languageName)) {
     return {
       units: [],
       error: `That pack is for ${named}. Nothing was imported into ${languageName}.`,
@@ -229,10 +257,20 @@ export function parseJourneyPack(
   return { units }
 }
 
-/** Lessons that ship with the app, after the first one. */
-export function builtInLessons(languageId: LanguageId | string): JourneyUnit[] {
+/**
+ * Lessons that ship with the app, after the first one, at the learner's
+ * register. The id comes from the polite line so credit survives a switch.
+ */
+export function builtInLessons(
+  languageId: LanguageId | string,
+  register: Register = 'polite',
+): JourneyUnit[] {
   const rows = BUILT_IN_LESSONS[languageId as LanguageId] ?? []
-  return rows.map((row) => ({ ...row, id: unitId(row.sentence) }))
+  return rows.map(({ casual, ...row }) => ({
+    ...row,
+    ...(register === 'casual' && casual ? casual : {}),
+    id: unitId(row.sentence),
+  }))
 }
 
 export interface LessonPath {
@@ -241,9 +279,12 @@ export interface LessonPath {
 }
 
 /** Built-in lessons first, then any the learner pasted in. */
-export async function loadLessonPath(languageId: LanguageId | string): Promise<LessonPath> {
+export async function loadLessonPath(
+  languageId: LanguageId | string,
+  register: Register = 'polite',
+): Promise<LessonPath> {
   const stored = await loadJourney(languageId)
-  const builtIn = builtInLessons(languageId)
+  const builtIn = builtInLessons(languageId, register)
   const seen = new Set(builtIn.map((unit) => unit.id))
   const pasted = (stored?.units ?? []).filter((unit) => !seen.has(unit.id))
   return { units: [...builtIn, ...pasted], cleared: stored?.cleared ?? [] }
@@ -279,6 +320,13 @@ function chunkSpans(chunks: string[], parts?: RubySpan[]): RubySpan[][] | null {
   return out
 }
 
+/** A short stable key per lesson, so each lesson's words get their own review cards. */
+export function lessonKey(id: string): string {
+  let hash = 5381
+  for (const ch of id) hash = ((hash * 33) ^ ch.codePointAt(0)!) >>> 0
+  return `lesson-${hash.toString(36)}`
+}
+
 const WRONG_MEANINGS = ['tomorrow', 'friend', 'water', 'yesterday', 'station', 'coffee']
 
 /** Two wrong answers for the meaning question, never the right one. */
@@ -290,11 +338,16 @@ function wrongMeanings(answer: string): string[] {
 export function toPhraseUnit(unit: JourneyUnit, languageId: LanguageId): PhraseUnit {
   const aligned = chunkSpans(unit.chunks, unit.parts)
   const partner = unit.partner
+  const key = lessonKey(unit.id)
+  const askId = `${key}-ask`
+  const partnerId = `${key}-partner`
+  // The lure is a distractor, not a word to learn: the -ctx suffix keeps it out of reviews.
+  const lureId = `${key}-lure-ctx`
   const spot: SpotChunk[] = unit.chunks.map((text, index) => {
     const target = text.includes(unit.ask)
     return {
       id: `c${index}`,
-      itemId: target ? 'ask' : partner && text.includes(partner.surface) ? 'partner' : 'lure',
+      itemId: target ? askId : partner && text.includes(partner.surface) ? partnerId : lureId,
       target,
       parts: aligned?.[index] ?? [{ text, reading: target ? unit.reading : undefined }],
     }
@@ -302,7 +355,7 @@ export function toPhraseUnit(unit: JourneyUnit, languageId: LanguageId): PhraseU
   if (!spot.some((chunk) => !chunk.target)) {
     spot.push({
       id: 'lure',
-      itemId: 'lure',
+      itemId: lureId,
       target: false,
       parts: [{ text: unit.lure }],
     })
@@ -319,10 +372,10 @@ export function toPhraseUnit(unit: JourneyUnit, languageId: LanguageId): PhraseU
     languageId,
     sentenceParts: unit.parts,
     items: [
-      { id: 'ask', surface: unit.ask, gloss: unit.askGloss, reading: unit.reading },
+      { id: askId, surface: unit.ask, gloss: unit.askGloss, reading: unit.reading },
       partner
-        ? { id: 'partner', ...partner }
-        : { id: 'lure', surface: unit.lure, gloss: 'not this one' },
+        ? { id: partnerId, ...partner }
+        : { id: lureId, surface: unit.lure, gloss: 'not this one' },
     ],
     buildChunks: unit.chunks,
     spotChunks: spot,
@@ -365,8 +418,7 @@ export async function appendJourney(
   units: JourneyUnit[],
 ): Promise<JourneyStored> {
   const existing = await loadJourney(profileLanguageId)
-  const same =
-    existing && existing.languageName.trim().toLowerCase() === languageName.trim().toLowerCase()
+  const same = existing && sameLanguageName(existing.languageName, languageName)
   const builtIn = new Set(builtInLessons(profileLanguageId).map((unit) => unit.id))
   const base = same
     ? existing
@@ -408,4 +460,77 @@ export async function clearJourneyUnit(
     cleared: [...existing.cleared, unitId],
   }
   await db.settings.put({ key: settingsKey(profileLanguageId), value: JSON.stringify(stored) })
+}
+
+function wordKey(surface: string): string {
+  return surface.trim().replace(/[\s。．.!?？！,，、]+$/g, '').replace(/\s+/g, ' ').toLowerCase()
+}
+
+export interface LessonItemPlan {
+  unit: PhraseUnit
+  /** Words seen for the first time, to add to the word list. */
+  fresh: { id: string; surface: string; reading?: string; gloss: string }[]
+}
+
+/**
+ * One review card per word. A lesson word that already exists in this
+ * language (stash, the first lesson, an earlier lesson) reuses that item's
+ * key; a stash copy wins so saved words and lesson words stay one card.
+ * Pure, so it can be tested without a database.
+ */
+export function planLessonItems(
+  unit: PhraseUnit,
+  existing: { id: string; surface: string }[],
+): LessonItemPlan {
+  const prefix = `${unit.languageId}:`
+  const known = new Map<string, string>()
+  for (const row of existing) {
+    if (!row.id.startsWith(prefix)) continue
+    const key = wordKey(row.surface)
+    const id = row.id.slice(prefix.length)
+    const current = known.get(key)
+    if (!current || (id.startsWith('user:') && !current.startsWith('user:'))) known.set(key, id)
+  }
+  const rename = new Map<string, string>()
+  const fresh: LessonItemPlan['fresh'] = []
+  for (const item of unit.items) {
+    if (item.id.endsWith('-ctx')) continue
+    const found = known.get(wordKey(item.surface))
+    if (found) {
+      rename.set(item.id, found)
+      continue
+    }
+    fresh.push({ id: item.id, surface: item.surface, reading: item.reading, gloss: item.gloss })
+    known.set(wordKey(item.surface), `phrase:${item.id}`)
+  }
+  if (!rename.size) return { unit, fresh }
+  const swap = (id?: string) => (id && rename.get(id)) || id
+  return {
+    fresh,
+    unit: {
+      ...unit,
+      items: unit.items.map((item) => ({ ...item, id: swap(item.id)! })),
+      spotChunks: unit.spotChunks?.map((chunk) => ({ ...chunk, itemId: swap(chunk.itemId) })),
+    },
+  }
+}
+
+/** Make a lesson's words reviewable: reuse existing cards, add new words to the word list. */
+export async function registerLessonItems(unit: PhraseUnit, builtIn: boolean): Promise<PhraseUnit> {
+  const existing = await db.items.where('languageId').equals(unit.languageId).toArray()
+  const plan = planLessonItems(unit, existing)
+  for (const item of plan.fresh) {
+    await db.items.put({
+      id: `${unit.languageId}:phrase:${item.id}`,
+      languageId: unit.languageId,
+      unitId: unit.id,
+      surface: item.surface,
+      reading: item.reading,
+      gloss: item.gloss,
+      type: 'word',
+      source: builtIn ? 'seed' : 'import',
+      exampleSentence: unit.targetSentence,
+    })
+  }
+  return plan.unit
 }

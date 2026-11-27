@@ -33,6 +33,7 @@ export function MoreLessonsPage() {
       languageId: profile.languageId,
       scriptFamiliarity: profile.scriptFamiliarity,
       goalId: profile.goalId,
+      register: profile.register,
       abilities,
       stash,
     }).then((found) => {
@@ -41,7 +42,15 @@ export function MoreLessonsPage() {
     return () => {
       cancel = true
     }
-  }, [profile.languageId, profile.scriptFamiliarity, profile.goalId, abilities, stash, added])
+  }, [
+    profile.languageId,
+    profile.scriptFamiliarity,
+    profile.goalId,
+    profile.register,
+    abilities,
+    stash,
+    added,
+  ])
 
   async function copy() {
     if (!snap) return
@@ -56,7 +65,7 @@ export function MoreLessonsPage() {
   async function save() {
     if (!snap) return
     setError(null)
-    const parsed = parseLessonsReply(paste, lang.name, profile.languageId, snap.path.units)
+    const parsed = parseLessonsReply(paste, lang.name, profile.languageId, snap.existing)
     if (parsed.error || !parsed.units.length) {
       setError(parsed.error ?? 'Nothing was imported.')
       return
@@ -93,7 +102,8 @@ export function MoreLessonsPage() {
             {added.skipped > 0 && (
               <p className="text-sm font-bold text-ink-soft">
                 {added.skipped} {added.skipped === 1 ? 'lesson was' : 'lessons were'} left
-                out: a repeat, or a word without its reading.
+                out: already in the app, missing a reading for a kanji, character or Arabic
+                word, or missing a part like the sentence, meaning or new word.
               </p>
             )}
             <PrimaryCta
@@ -117,14 +127,30 @@ export function MoreLessonsPage() {
             <section className={card}>
               <p className={stepLabel}>Step 1 · Copy the prompt</p>
               {snap ? (
-                <p className="font-bold">
-                  It includes {snap.stats.done} finished{' '}
-                  {snap.stats.done === 1 ? 'lesson' : 'lessons'}, {snap.stats.known} words you
-                  have
-                  {snap.stats.shaky > 0 ? `, and ${snap.stats.shaky} that keep slipping` : ''}.
-                  {waiting > 0 &&
-                    ` You still have ${waiting} ${waiting === 1 ? 'lesson' : 'lessons'} waiting; the new ones go after them.`}
-                </p>
+                <>
+                  <p className="font-bold">It tells your AI chat:</p>
+                  <ul className="m-0 grid gap-1 pl-5 font-bold">
+                    <li>
+                      {snap.stats.done} finished {snap.stats.done === 1 ? 'lesson' : 'lessons'}
+                    </li>
+                    <li>
+                      {snap.stats.known} words you know, {snap.stats.learning} you're learning
+                    </li>
+                    {snap.stats.want > 0 && (
+                      <li>{snap.stats.want} words you picked from your stash, songs and listens</li>
+                    )}
+                    {snap.stats.shaky > 0 && <li>{snap.stats.shaky} that keep slipping</li>}
+                    {snap.stats.journal > 0 && (
+                      <li>{snap.stats.journal} sentences from your journal</li>
+                    )}
+                  </ul>
+                  {waiting > 0 && (
+                    <p className="text-sm font-bold text-ink-soft">
+                      You still have {waiting} {waiting === 1 ? 'lesson' : 'lessons'} waiting. The
+                      new ones go after them.
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="font-bold text-ink-soft">Reading your progress…</p>
               )}

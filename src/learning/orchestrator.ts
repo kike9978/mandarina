@@ -6,6 +6,7 @@ import type {
   PhraseUnit,
 } from '../data/fixtures'
 import type { DueFacetRow } from './fsrsAdapter'
+import type { LanguageId } from '../data/languages'
 
 export type PlanKind =
   | 'script'
@@ -223,3 +224,47 @@ export function attachComebacks(
     activityCount: unit.activityCount + 1,
   }
 }
+
+/** Words per review round. Short enough for a few spare minutes. */
+export const REVIEW_ROUND = 10
+/** With this many words due, Home puts the review before the next new lesson. */
+export const REVIEW_GATE = 10
+
+/** About 20 seconds a word. */
+export function reviewMinutes(count: number): number {
+  return Math.max(1, Math.round((Math.min(count, REVIEW_ROUND) * 20) / 60))
+}
+
+/**
+ * A review-only session: just the due words, no new sentence. The lesson
+ * fields stay empty because only the "Bring back" activity runs.
+ */
+export function buildReviewUnit(
+  languageId: LanguageId,
+  rows: DueFacetRow[],
+  now = new Date(),
+): PhraseUnit {
+  const comebackItems = dueRowsToComebacks(rows, languageId)
+  return {
+    id: `review:${languageId}:${now.toISOString()}`,
+    abilityId: 'review',
+    title: 'Review',
+    targetSentence: '',
+    targetGloss: '',
+    estimatedMinutes: reviewMinutes(rows.length),
+    activityCount: 1,
+    focusWhy: 'Bring back words before they fade.',
+    languageId,
+    items: [],
+    buildChunks: [],
+    spotGlossA: '',
+    spotGlossB: '',
+    turnPromptSurface: '',
+    turnAnswerId: '',
+    turnOptions: [],
+    productionReady: false,
+    comebackItems,
+  }
+}
+
+export const REVIEW_ORDER: ActivityId[] = ['comeback', 'clear']

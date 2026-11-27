@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { phrasePathOpen } from '../data/fixtures'
 import { languageById, orthographyLabel } from '../data/languages'
-import { decideDailyPlan } from '../learning/orchestrator'
+import { decideDailyPlan, REVIEW_ROUND, reviewMinutes } from '../learning/orchestrator'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
 
@@ -25,6 +25,8 @@ export function PracticePage() {
     scriptCleared,
     abilities,
     activeUnit,
+    reviewDueCount,
+    startReviewSession,
   } = useAppState()
   const guideName = useGuideName()
   const lang = languageById(profile.languageId)
@@ -106,6 +108,21 @@ export function PracticePage() {
                   ? 'Start a phrase session'
                   : 'Phrase session after script comfort'}
         </PrimaryCta>
+
+        {reviewDueCount > 0 && !canResume && (
+          <button
+            type="button"
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-[3px] border-ink bg-paper px-4 font-extrabold shadow-chunky"
+            onClick={() => {
+              void startReviewSession()
+              navigate('/session')
+            }}
+          >
+            <RotateCcw size={18} strokeWidth={2.25} aria-hidden />
+            Review {Math.min(reviewDueCount, REVIEW_ROUND)} due{' '}
+            {reviewDueCount === 1 ? 'word' : 'words'} · about {reviewMinutes(reviewDueCount)} min
+          </button>
+        )}
 
         {dueCount > 0 && (
           <p className="flex items-center gap-2 text-sm font-bold text-ink-soft">

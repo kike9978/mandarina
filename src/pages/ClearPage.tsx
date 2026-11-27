@@ -2,13 +2,114 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { loadLessonPath, type JourneyUnit } from '../learning/journeyPack'
 import { loadOutcome, type SessionOutcome } from '../learning/sessionOutcome'
+import { reviewMinutes } from '../learning/orchestrator'
+import { db } from '../db/mandarinaDb'
 import { useAppState } from '../state/AppState'
 import { CheckpointBadge, PrimaryCta } from '../components/ui'
 
 const quietLink =
   'min-h-11 text-sm font-extrabold text-ink-soft underline decoration-2 underline-offset-4'
 
+/** Right and missed words in the latest review round, one result per word. */
+async function lastReviewResult(): Promise<{ right: number; missed: number }> {
+  const sessions = await db.sessions.where('kind').equals('review').toArray()
+  const latest = sessions.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
+  if (!latest) return { right: 0, missed: 0 }
+  const attempts = await db.attempts.where('sessionId').equals(latest.id).toArray()
+  const missed = new Set<string>()
+  const seen = new Set<string>()
+  for (const attempt of attempts) {
+    if (!attempt.itemId) continue
+    seen.add(attempt.itemId)
+    if (attempt.outcome !== 'success') missed.add(attempt.itemId)
+  }
+  return { right: seen.size - missed.size, missed: missed.size }
+}
+
+function ReviewDone() {
+  const navigate = useNavigate()
+  const { resetSession, startReviewSession, reviewDueCount, profile } = useAppState()
+  const [result, setResult] = useState<{ right: number; missed: number } | null>(null)
+
+  useEffect(() => {
+    let cancel = false
+    void lastReviewResult().then((found) => {
+      if (!cancel) setResult(found)
+    })
+    return () => {
+      cancel = true
+    }
+  }, [])
+
+  if (!result) return null
+  const total = result.right + result.missed
+  return (
+    <div className="atmosphere-mint flex min-h-full flex-1 flex-col">
+      <div className="page-pad grid flex-1 content-center gap-3 text-center">
+        <CheckpointBadge
+          title="Review done"
+          subtitle={`${total} ${total === 1 ? 'word' : 'words'} brought back`}
+        />
+        <p className="animate-pop-in leading-snug font-bold">
+          {result.right} right{result.missed > 0 ? ` · ${result.missed} missed` : ''}
+        </p>
+        <p className="animate-pop-in leading-snug font-bold">
+          {result.missed > 0
+            ? 'Words you got right come back later. The ones you missed come back sooner.'
+            : 'Each word now waits longer before it comes back.'}
+        </p>
+        {reviewDueCount > 0 ? (
+          <>
+            <p className="animate-pop-in leading-snug font-bold">
+              {reviewDueCount} more {reviewDueCount === 1 ? 'word is' : 'words are'} due · about{' '}
+              {reviewMinutes(reviewDueCount)} min
+            </p>
+            <PrimaryCta
+              onClick={() => {
+                resetSession()
+                void startReviewSession()
+                navigate('/session')
+              }}
+            >
+              Review the next {Math.min(reviewDueCount, 10)}
+            </PrimaryCta>
+            <button
+              type="button"
+              className={quietLink}
+              onClick={() => {
+                resetSession()
+                navigate('/')
+              }}
+            >
+              Back to Home
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="animate-pop-in leading-snug font-bold">
+              Nothing else is due today, {profile.displayName}.
+            </p>
+            <PrimaryCta
+              onClick={() => {
+                resetSession()
+                navigate('/')
+              }}
+            >
+              Back to Home
+            </PrimaryCta>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ClearPage() {
+  const { sessionKind } = useAppState()
+  return sessionKind === 'review' ? <ReviewDone /> : <LessonDone />
+}
+
+function LessonDone() {
   const navigate = useNavigate()
   const { resetSession, startSession, profile, activeUnit, sessionKind } = useAppState()
   const today = new Date().toLocaleDateString()
@@ -36,7 +137,7 @@ export function ClearPage() {
   useEffect(() => {
     if (isStash) return
     let cancel = false
-    void loadLessonPath(profile.languageId).then((path) => {
+    void loadLessonPath(profile.languageId, profile.register).then((path) => {
       if (cancel) return
       const open = path.units.find(
         (unit) => unit.id !== unitId && !path.cleared.includes(unit.id),
@@ -46,7 +147,7 @@ export function ClearPage() {
     return () => {
       cancel = true
     }
-  }, [isStash, profile.languageId, unitId])
+  }, [isStash, profile.languageId, profile.register, unitId])
 
   const produced = said && !bossSkipped ? said : null
   if (unitId && outcome === undefined) return null

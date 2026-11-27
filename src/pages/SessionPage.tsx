@@ -5,6 +5,7 @@ import { type PhraseUnit } from '../data/fixtures'
 import { languageById } from '../data/languages'
 import { buildLineCheckBrief, missFacet, parseLineCheck } from '../learning/lineCheck'
 import { rememberSaidSentence } from '../learning/saidSentences'
+import { shuffled } from '../learning/writingProgress'
 import { noteBossSkipped, noteSaid } from '../learning/sessionOutcome'
 import {
   saidAltRegister,
@@ -46,6 +47,8 @@ function useItemKey() {
   return (itemId: string | undefined) => {
     if (!itemId) return undefined
     if (itemId.endsWith('-ctx') || itemId.endsWith('-echo')) return undefined
+    // A lesson word that reuses an existing card already carries its full key.
+    if (itemId.startsWith('user:') || itemId.startsWith('phrase:')) return itemId
     return `${prefix}:${itemId}`
   }
 }
@@ -178,7 +181,8 @@ function ActivityShell({
 
 function ComebackIt({ onNext }: { onNext: () => void }) {
   const unit = useActiveUnit()
-  const { logAttempt, profile } = useAppState()
+  const { logAttempt, profile, sessionKind } = useAppState()
+  const reviewOnly = sessionKind === 'review'
   const items = unit.comebackItems ?? []
   const [idx, setIdx] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
@@ -194,15 +198,22 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
   const listening = current?.facet === 'listening'
   const options = useMemo(() => {
     if (!current || produce) return []
-    const decoys = ['tomorrow', 'friend', 'water', 'school', 'food'].filter(
-      (g) => g.toLowerCase() !== current.gloss.toLowerCase(),
-    )
+    // Other words in this round make better wrong answers than a fixed list.
+    const answer = current.gloss.toLowerCase()
+    const decoys = [
+      ...shuffled(items.map((item) => item.gloss)),
+      'tomorrow',
+      'friend',
+      'water',
+      'school',
+      'food',
+    ].filter((g, i, all) => g.toLowerCase() !== answer && all.indexOf(g) === i)
     return [
       { id: 'ok', label: current.gloss, ok: true },
       { id: 'd1', label: decoys[0] ?? 'not this', ok: false },
       { id: 'd2', label: decoys[1] ?? 'something else', ok: false },
     ].sort(() => Math.random() - 0.5)
-  }, [current, produce])
+  }, [current, produce, items])
 
   useEffect(() => {
     if (items.length === 0) onNext()
@@ -333,7 +344,7 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
           goNextItem()
         }}
       >
-        {idx + 1 >= items.length ? 'Back to the lesson' : 'Next bit'}
+        {idx + 1 >= items.length ? (reviewOnly ? 'Finish review' : 'Back to the lesson') : 'Next bit'}
       </PrimaryCta>
     </ActivityShell>
   )
@@ -409,6 +420,8 @@ function SpotIt({ onNext }: { onNext: () => void }) {
       parts: [{ text: item.surface, reading: item.reading }],
     }))
   const targets = chunks.filter((chunk) => chunk.target)
+  // Lessons from the path ask about one word; the first lesson asks about two.
+  const single = targets.length === 1
   const rtl = profile.languageId === 'ar'
   const [found, setFound] = useState<string[]>([])
   const [missed, setMissed] = useState(false)
@@ -421,8 +434,17 @@ function SpotIt({ onNext }: { onNext: () => void }) {
   return (
     <ActivityShell eyebrow="Spot It">
       <GuideBubble name={useGuideName()}>
-        Tap the pieces that mean <strong>{unit.spotGlossA}</strong> and{' '}
-        <strong>{unit.spotGlossB}</strong>. One piece is not either of those.
+        {single ? (
+          <>
+            Tap the piece that means <strong>{unit.spotGlossA}</strong>. The other pieces mean
+            something else.
+          </>
+        ) : (
+          <>
+            Tap the pieces that mean <strong>{unit.spotGlossA}</strong> and{' '}
+            <strong>{unit.spotGlossB}</strong>. One piece is not either of those.
+          </>
+        )}
       </GuideBubble>
       <div
         className="flex flex-wrap items-end justify-center gap-2 rounded-[22px] border-4 border-orange bg-paper px-[18px] py-5 shadow-chunky"
@@ -467,7 +489,7 @@ function SpotIt({ onNext }: { onNext: () => void }) {
       {missed && (
         <SoftFeedback
           hint="Stay inside the sentence. The extra piece is there on purpose."
-          answer={`${unit.spotGlossA} and ${unit.spotGlossB}`}
+          answer={single ? unit.spotGlossA : `${unit.spotGlossA} and ${unit.spotGlossB}`}
           onRetry={() => {
             setMissed(false)
             setFound([])

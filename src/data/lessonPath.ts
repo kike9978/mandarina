@@ -18,6 +18,8 @@ export interface BuiltInLesson {
   reading?: string
   parts?: RubySpan[]
   partner?: Omit<UnitItem, 'id'>
+  /** The casual way to say it, where the language changes the line. The lesson keeps its id. */
+  casual?: Partial<Omit<BuiltInLesson, 'title' | 'casual'>>
 }
 
 const TITLES = {
@@ -48,6 +50,13 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       boss: BOSS.intro,
       parts: [{ text: '学生', reading: 'がくせい' }, { text: 'です' }, { text: '。' }],
       partner: { surface: 'です', gloss: 'am / is (polite)' },
+      casual: {
+        sentence: '学生だよ。',
+        chunks: ['学生', 'だよ'],
+        lure: 'だよ',
+        parts: [{ text: '学生', reading: 'がくせい' }, { text: 'だよ' }, { text: '。' }],
+        partner: { surface: 'だよ', gloss: 'am / is (casual)' },
+      },
     },
     {
       title: TITLES.coffee,
@@ -59,6 +68,13 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: 'ください',
       boss: BOSS.coffee,
       partner: { surface: 'ください', gloss: 'please give me' },
+      casual: {
+        sentence: 'コーヒーちょうだい。',
+        chunks: ['コーヒー', 'ちょうだい'],
+        lure: 'ちょうだい',
+        boss: 'A friend is making drinks and asks what you want.',
+        partner: { surface: 'ちょうだい', gloss: 'give me (casual)' },
+      },
     },
     {
       title: TITLES.price,
@@ -70,6 +86,13 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: 'これは',
       boss: BOSS.price,
       partner: { surface: 'これは', gloss: 'this (topic)' },
+      casual: {
+        sentence: 'これいくら？',
+        chunks: ['これ', 'いくら'],
+        lure: 'これ',
+        boss: 'A friend is selling old things and you want a price.',
+        partner: { surface: 'これ', gloss: 'this' },
+      },
     },
     {
       title: TITLES.station,
@@ -83,6 +106,14 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       boss: BOSS.station,
       parts: [{ text: '駅', reading: 'えき' }, { text: 'は' }, { text: 'どこですか' }, { text: '。' }],
       partner: { surface: 'どこですか', gloss: 'where is it?' },
+      casual: {
+        sentence: '駅どこ？',
+        chunks: ['駅', 'どこ'],
+        lure: 'どこ',
+        boss: 'You are out with a friend and need to catch a train.',
+        parts: [{ text: '駅', reading: 'えき' }, { text: 'どこ' }, { text: '？' }],
+        partner: { surface: 'どこ', gloss: 'where' },
+      },
     },
   ],
   zh: [
@@ -176,6 +207,12 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: '저는',
       boss: BOSS.intro,
       partner: { surface: '저는', gloss: 'I (topic)' },
+      casual: {
+        sentence: '나는 학생이야.',
+        chunks: ['나는', '학생이야'],
+        lure: '나는',
+        partner: { surface: '나는', gloss: 'I (casual)' },
+      },
     },
     {
       title: TITLES.coffee,
@@ -187,6 +224,13 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: '주세요',
       boss: BOSS.coffee,
       partner: { surface: '주세요', gloss: 'please give me' },
+      casual: {
+        sentence: '커피 줘.',
+        chunks: ['커피', '줘'],
+        lure: '줘',
+        boss: 'A friend is making drinks and asks what you want.',
+        partner: { surface: '줘', gloss: 'give me (casual)' },
+      },
     },
     {
       title: TITLES.price,
@@ -198,6 +242,11 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: '이거',
       boss: BOSS.price,
       partner: { surface: '이거', gloss: 'this' },
+      casual: {
+        sentence: '이거 얼마야?',
+        chunks: ['이거', '얼마야'],
+        boss: 'A friend is selling old things and you want a price.',
+      },
     },
     {
       title: TITLES.station,
@@ -209,6 +258,13 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: '어디예요',
       boss: BOSS.station,
       partner: { surface: '어디예요', gloss: 'where is it?' },
+      casual: {
+        sentence: '역이 어디야?',
+        chunks: ['역이', '어디야'],
+        lure: '어디야',
+        boss: 'You are out with a friend and need to catch a train.',
+        partner: { surface: '어디야', gloss: 'where is it? (casual)' },
+      },
     },
   ],
   ar: [
@@ -318,6 +374,12 @@ export const BUILT_IN_LESSONS: Record<LanguageId, BuiltInLesson[]> = {
       lure: 'Saya',
       boss: BOSS.intro,
       partner: { surface: 'Saya', gloss: 'I' },
+      casual: {
+        sentence: 'Aku mahasiswa.',
+        chunks: ['Aku', 'mahasiswa'],
+        lure: 'Aku',
+        partner: { surface: 'Aku', gloss: 'I (casual)' },
+      },
     },
     {
       title: TITLES.coffee,

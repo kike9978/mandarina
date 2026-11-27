@@ -88,6 +88,11 @@ export async function countDueFacets(
   return dues.length
 }
 
+/** Words (not writing marks) due for review, one per word. */
+export async function countDueWords(languageId: string, now = new Date()): Promise<number> {
+  return (await listDueFacets(languageId, Infinity, now, { wordsOnly: true })).length
+}
+
 /** Writing facets that have been practiced and are due again. */
 export async function countDueWritingFacets(
   languageId: string,
@@ -131,11 +136,19 @@ const FACET_PRIORITY: Record<Facet, number> = {
   contextualUse: 4,
 }
 
+const REST_MS = 12 * 60 * 60 * 1000
+
+/** Writing marks have their own review on the writing page. */
+export function isWritingMarkItem(itemId: string): boolean {
+  return itemId.startsWith('script:') || itemId.includes(':script:')
+}
+
 /** Reviewed facets that are due — unique by item, capped for soft comebacks. */
 export async function listDueFacets(
   languageId: string,
   limit = 3,
   now = new Date(),
+  opts: { wordsOnly?: boolean; mostOverdueFirst?: boolean } = {},
 ): Promise<DueFacetRow[]> {
   const cards = await db.fsrsCards
     .where('due')
@@ -152,6 +165,7 @@ export async function listDueFacets(
         const card = parseCard(c.fsrsState)
         if ((card.reps ?? 0) <= 0) return null
         if (!byId.has(c.itemId)) return null
+        if (opts.wordsOnly && isWritingMarkItem(c.itemId)) return null
         return { row: c, card }
       } catch {
         return null
@@ -159,7 +173,28 @@ export async function listDueFacets(
     })
     .filter(Boolean) as { row: (typeof cards)[0]; card: Card }[]
 
+  // A word reviewed in the last 12 hours waits: its other skills come back
+  // tomorrow instead of right after, so one round clears each word once.
+  if (opts.wordsOnly && reviewed.length) {
+    const ids = [...new Set(reviewed.map((r) => r.row.itemId))]
+    const siblings = await db.fsrsCards.where('itemId').anyOf(ids).toArray()
+    const cutoff = now.getTime() - REST_MS
+    const rested = new Set<string>()
+    for (const c of siblings) {
+      try {
+        const last = parseCard(c.fsrsState).last_review
+        if (last && last.getTime() > cutoff) rested.add(c.itemId)
+      } catch {
+        /* skip broken card */
+      }
+    }
+    for (let i = reviewed.length - 1; i >= 0; i--) {
+      if (rested.has(reviewed[i].row.itemId)) reviewed.splice(i, 1)
+    }
+  }
+
   reviewed.sort((a, b) => {
+    if (opts.mostOverdueFirst) return a.row.due.localeCompare(b.row.due)
     const fa = FACET_PRIORITY[a.row.facet as Facet] ?? 9
     const fb = FACET_PRIORITY[b.row.facet as Facet] ?? 9
     if (fa !== fb) return fa - fb

@@ -33,6 +33,34 @@ describe('next lessons prompt', () => {
     expect(brief).toContain('furigana')
   })
 
+  it('asks for the learner speech level', () => {
+    const casual = buildLessonsBrief({ learner: { ...learner, register: 'casual' }, done: [], queued: [] })
+    expect(casual).toContain('Speech level: casual')
+    expect(casual).toContain('Write every lesson at the casual speech level.')
+  })
+
+  it('never lists a word as both known and slipping', () => {
+    const bankBrief = buildLessonsBrief({
+      learner,
+      done: [],
+      queued: [],
+      bank: {
+        words: [
+          { surface: '駅', gloss: 'station', state: 'known', sources: ['lesson'] },
+          { surface: '水', gloss: 'water', state: 'slipping', sources: ['stash'], missed: 'listening' },
+        ],
+        journal: [],
+        said: [],
+        songs: [],
+        listening: [],
+        writingSets: [],
+      },
+    })
+    expect(bankBrief).toContain('- 水 (missed when trying to hear it)')
+    // learner.weakSpots says 仕事, but the bank decides.
+    expect(bankBrief).not.toContain('仕事 (missed')
+  })
+
   it('never talks about schedules', () => {
     expect(briefLeaksJargon(brief)).toBe(false)
   })
@@ -56,7 +84,7 @@ describe('parsing a lessons reply', () => {
     expect(unit.partner?.surface).toBe('ください')
     const phrase = toPhraseUnit(unit, 'ja')
     expect(phrase.sentenceParts).toEqual(unit.parts)
-    expect(phrase.items[1].id).toBe('partner')
+    expect(phrase.items[1].id).toMatch(/^lesson-[a-z0-9]+-partner$/)
   })
 
   it('accepts a single unit', () => {
@@ -73,6 +101,28 @@ describe('parsing a lessons reply', () => {
     const bad = reply.replace('{"text":"をください。"}', '{"text":"を"}')
     const parsed = parseLessonsReply(bad, 'Japanese', 'ja', [])
     expect(parsed.units[0].parts).toBeUndefined()
+  })
+
+  it('accepts a reply that calls the language by another name', () => {
+    const zh = parseLessonsReply(
+      '{"language":"Chinese","units":[{"title":"Say thanks","sentence":"谢谢你。","gloss":"Thank you.","chunks":["谢谢","你"],"ask":"谢谢","askGloss":"thanks","reading":"xiè xie","lure":"你","boss":"A friend helps you."}]}',
+      'Mandarin Chinese',
+      'zh',
+      [],
+    )
+    expect(zh.error).toBeUndefined()
+    expect(zh.units).toHaveLength(1)
+  })
+
+  it('drops a repeat of the first lesson', () => {
+    const one = parseLessonsReply(
+      '{"language":"Japanese","units":[{"title":"Today","sentence":"今日は仕事をします。","gloss":"I work today.","chunks":["今日は","仕事を","します"],"ask":"仕事","askGloss":"work","reading":"しごと","lure":"します","boss":"x"}]}',
+      'Japanese',
+      'ja',
+      [{ sentence: '今日は仕事をします。' }],
+    )
+    expect(one.units).toHaveLength(0)
+    expect(one.error).toMatch(/already/)
   })
 
   it('explains a broken paste', () => {

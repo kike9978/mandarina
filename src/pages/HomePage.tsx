@@ -5,6 +5,7 @@ import {
   Music,
   NotebookPen,
   Pencil,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -14,7 +15,7 @@ import { writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, lockedWritingSets, nextWritingSet } from '../learning/writingProgress'
 import { languageById, orthographyLabel } from '../data/languages'
 import { loadLessonPath, lockedJourneyTitle, openJourneyUnit, toPhraseUnit } from '../learning/journeyPack'
-import { decideDailyPlan } from '../learning/orchestrator'
+import { decideDailyPlan, REVIEW_GATE, REVIEW_ROUND, reviewMinutes } from '../learning/orchestrator'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
 
@@ -38,6 +39,8 @@ export function HomePage() {
     bossReady,
     currentActivity,
     refreshDue,
+    reviewDueCount,
+    startReviewSession,
   } = useAppState()
   const guideName = useGuideName()
   const lang = languageById(profile.languageId)
@@ -69,7 +72,7 @@ export function HomePage() {
 
   useEffect(() => {
     let cancel = false
-    void loadLessonPath(profile.languageId).then((path) => {
+    void loadLessonPath(profile.languageId, profile.register).then((path) => {
       if (cancel) return
       // The path opens after the first lesson.
       const open = lessonCleared ? openJourneyUnit(path) : null
@@ -85,7 +88,7 @@ export function HomePage() {
     return () => {
       cancel = true
     }
-  }, [profile.languageId, lessonCleared])
+  }, [profile.languageId, profile.register, lessonCleared])
 
   useEffect(() => {
     let cancel = false
@@ -175,13 +178,22 @@ export function HomePage() {
     navigate('/session')
   }
 
-  /** Exactly one hero. Order: writing gate, resume, journey unit, phrase plan, fallback. */
+  const startReview = () => {
+    void startReviewSession()
+    navigate('/session')
+  }
+
+  /** Exactly one hero. Order: writing gate, resume, review pile, journey unit, phrase plan, fallback. */
   const writingGate = needsScriptFirst && !scriptDone && !isLatin
-  const hero: 'writing' | 'resume' | 'journey' | 'phrase' | 'fallback' = writingGate
+  // With a pile of words due, reviewing comes before adding more new ones.
+  const reviewFirst = phraseReady && reviewDueCount >= REVIEW_GATE
+  const hero: 'writing' | 'resume' | 'review' | 'journey' | 'phrase' | 'fallback' = writingGate
     ? 'writing'
     : canResume
       ? 'resume'
-      : journeyUnit
+      : reviewFirst
+        ? 'review'
+        : journeyUnit
         ? 'journey'
         : phraseReady && unit
           ? 'phrase'
@@ -189,6 +201,14 @@ export function HomePage() {
 
   /** Up to three quiet suggestions that depend on state. Library links live in the strip below. */
   const nextUp: { key: string; icon: typeof Pencil; label: string; onClick: () => void }[] = []
+  if (hero !== 'review' && hero !== 'resume' && reviewDueCount > 0) {
+    nextUp.push({
+      key: 'review',
+      icon: RotateCcw,
+      label: `${reviewDueCount} ${reviewDueCount === 1 ? 'word' : 'words'} to review · about ${reviewMinutes(reviewDueCount)} min`,
+      onClick: startReview,
+    })
+  }
   if (hero !== 'writing' && writingDueCount > 0) {
     nextUp.push({
       key: 'marks-due',
@@ -289,6 +309,30 @@ export function HomePage() {
             <PrimaryCta onClick={() => navigate('/script-set')}>
               {writingDueCount > 0 ? 'Review the marks' : `Start ${writingLabel}`}
             </PrimaryCta>
+          </section>
+        )}
+
+        {hero === 'review' && (
+          <section className={heroCard}>
+            <p className={eyebrow}>Review first</p>
+            <h1 className={heroTitle}>{reviewDueCount} words to bring back</h1>
+            <p className="leading-snug font-bold">
+              Bring these back before they fade. New lessons wait until the pile is smaller, so
+              it never snowballs.
+            </p>
+            <p className="text-[0.92rem] font-bold text-ink-soft">
+              {Math.min(reviewDueCount, REVIEW_ROUND)} words · about {reviewMinutes(reviewDueCount)} min
+            </p>
+            <PrimaryCta onClick={startReview}>Start review</PrimaryCta>
+            {(journeyUnit || unit) && (
+              <button
+                type="button"
+                className="min-h-11 text-sm font-extrabold text-ink-soft underline decoration-2 underline-offset-4"
+                onClick={startPhrase}
+              >
+                Skip to the next lesson anyway
+              </button>
+            )}
           </section>
         )}
 

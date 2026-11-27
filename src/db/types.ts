@@ -63,7 +63,7 @@ export interface DbSession {
   startedAt: string
   endedAt?: string
   unitId?: string
-  kind: 'journey' | 'comeback' | 'mixed' | 'stash' | 'script' | 'listen'
+  kind: 'journey' | 'comeback' | 'mixed' | 'stash' | 'script' | 'listen' | 'review'
   languageId: string
 }
 

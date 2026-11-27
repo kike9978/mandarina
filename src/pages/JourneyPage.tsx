@@ -37,13 +37,13 @@ export function JourneyPage() {
 
   useEffect(() => {
     let cancel = false
-    void loadLessonPath(profile.languageId).then((found) => {
+    void loadLessonPath(profile.languageId, profile.register).then((found) => {
       if (!cancel) setPath(found)
     })
     return () => {
       cancel = true
     }
-  }, [profile.languageId, talkDone])
+  }, [profile.languageId, profile.register, talkDone])
 
   /** The first lesson, then the path. Exactly one lesson is "next". */
   const lessons = [

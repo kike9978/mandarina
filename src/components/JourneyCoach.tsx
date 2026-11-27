@@ -6,6 +6,7 @@ import {
   appendJourney,
   buildJourneyBrief,
   parseJourneyPack,
+  sameLanguageName,
 } from '../learning/journeyPack'
 import { buildRetryBrief, parseRetryPack, saveRetryTasks } from '../learning/retryTasks'
 import { buildNextMarksBrief, parseNextMarks, saveNextMarks } from '../learning/nextMarks'
@@ -30,7 +31,7 @@ export function JourneyCoach() {
     seed ? [seed.items[0]?.surface ?? ''].filter(Boolean) : [],
   )
   const brief = buildJourneyBrief(languageName.trim() || lang.name)
-  const sameLanguage = languageName.trim().toLowerCase() === lang.name.toLowerCase()
+  const sameLanguage = sameLanguageName(languageName, lang.name)
 
   async function copyBrief() {
     try {

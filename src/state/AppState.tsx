@@ -38,9 +38,11 @@ import {
 import { db } from '../db/mandarinaDb'
 import { ensureSeeded, loadAbilitiesForProfile, setAbilityStatus, syncAbilitiesForProfile } from '../db/seed'
 import {
+  builtInLessons,
   clearJourneyUnit,
   loadLessonPath,
   openJourneyUnit,
+  registerLessonItems,
   toPhraseUnit,
 } from '../learning/journeyPack'
 import { loadRetryTasks, retryToComebacks } from '../learning/retryTasks'
@@ -52,6 +54,7 @@ import {
 } from '../learning/attempts'
 import {
   countDueFacets,
+  countDueWords,
   countDueWritingFacets,
   ensureFsrsCard,
   listDueFacets,
@@ -63,7 +66,10 @@ import {
   composeJourneyOrder,
   decideDailyPlan,
   isBossReady,
+  buildReviewUnit,
   COMEBACK_CAP,
+  REVIEW_ORDER,
+  REVIEW_ROUND,
 } from '../learning/orchestrator'
 import {
   buildUnitFromStash,
@@ -104,7 +110,7 @@ function pathFromOrder(order: ActivityId[], activeId: ActivityId): PathStep[] {
   return withProgress(steps, activeId)
 }
 
-type SessionKind = 'journey' | 'stash' | 'script' | 'comeback' | 'mixed' | 'listen'
+type SessionKind = 'journey' | 'stash' | 'script' | 'comeback' | 'mixed' | 'listen' | 'review'
 
 interface SessionSnap {
   sessionId: string
@@ -240,6 +246,10 @@ interface AppStateValue {
   profile: LearnerProfile
   dueCount: number
   writingDueCount: number
+  /** Words (not writing marks) due for review. */
+  reviewDueCount: number
+  /** A round of due words only, no new lesson. False when nothing is due. */
+  startReviewSession: () => Promise<boolean>
   lastActiveAt: string | null
   completeOnboarding: (profile: Omit<LearnerProfile, 'journeyDay'>) => void
   /** Languages this device has studied (always includes the active one). */
@@ -311,16 +321,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<LearnerProfile>(defaultProfile)
   const [dueCount, setDueCount] = useState(0)
   const [writingDueCount, setWritingDueCount] = useState(0)
+  const [reviewDueCount, setReviewDueCount] = useState(0)
   const [lastActiveAt, setLastActiveAt] = useState<string | null>(null)
   const [languagesOnDevice, setLanguagesOnDevice] = useState<LanguageId[]>([])
 
   const refreshDueCounts = useCallback(async (languageId: string) => {
-    const [due, writing] = await Promise.all([
+    const [due, writing, words] = await Promise.all([
       countDueFacets(languageId),
       countDueWritingFacets(languageId),
+      countDueWords(languageId),
     ])
     setDueCount(due)
     setWritingDueCount(writing)
+    setReviewDueCount(words)
   }, [])
   const [steps, setSteps] = useState<PathStep[]>(SESSION_STEPS)
   const [scriptSteps, setScriptSteps] = useState<ScriptPathStep[]>(
@@ -498,21 +511,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   )
 
   const startSession = useCallback(async () => {
+    // Mark it started before any database work, so the lesson screen waits
+    // for the unit instead of sending the learner back to Home.
+    setSessionStarted(true)
+    setSessionCleared(false)
     // The first lesson comes first; after it, the next lesson on the path.
     // With every lesson done, practice the first one again.
     const firstDone =
       abilities.find((a) => a.id === 'talk-today')?.status === 'done'
     const open = firstDone
-      ? openJourneyUnit(await loadLessonPath(profile.languageId))
+      ? openJourneyUnit(await loadLessonPath(profile.languageId, profile.register))
       : null
+    const builtIn = open
+      ? builtInLessons(profile.languageId).some((unit) => unit.id === open.id)
+      : false
     const seed = open
-      ? toPhraseUnit(open, profile.languageId)
+      ? await registerLessonItems(toPhraseUnit(open, profile.languageId), builtIn)
       : getPhraseUnit(profile.languageId, profile.register)
-    if (!seed) return
+    if (!seed) {
+      setSessionStarted(false)
+      return
+    }
 
     void clearOutcome()
-    setSessionStarted(true)
-    setSessionCleared(false)
     const dueRows = await listDueFacets(profile.languageId, COMEBACK_CAP)
     const plan = decideDailyPlan({
       needsScriptFirst: false,
@@ -564,7 +585,49 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         momentum: false,
       } satisfies SessionSnap),
     })
-  }, [abilities, profile.languageId, profile.register, stash.length, lastActiveAt])
+  }, [abilities, profile.languageId, profile.register, stash, lastActiveAt])
+
+  const startReviewSession = useCallback(async (): Promise<boolean> => {
+    // Started first, so the lesson screen waits instead of sending them Home.
+    setSessionStarted(true)
+    setSessionCleared(false)
+    const rows = await listDueFacets(profile.languageId, REVIEW_ROUND, new Date(), {
+      wordsOnly: true,
+      mostOverdueFirst: true,
+    })
+    if (!rows.length) {
+      setSessionStarted(false)
+      return false
+    }
+    const unit = buildReviewUnit(profile.languageId, rows)
+    const order = [...REVIEW_ORDER]
+    void clearOutcome()
+    setMomentum(false)
+    setSessionKind('review')
+    setListenSourceId(null)
+    setActiveUnit(unit)
+    setActivityOrder(order)
+    setCurrentActivity('comeback')
+    setSteps(pathFromOrder(order, 'comeback'))
+    const sid = await startDbSession({
+      languageId: profile.languageId,
+      kind: 'review',
+      unitId: unit.id,
+    })
+    setActiveSessionId(sid)
+    await db.settings.put({
+      key: SESSION_SNAP_KEY,
+      value: JSON.stringify({
+        sessionId: sid,
+        kind: 'review',
+        currentActivity: 'comeback',
+        activityOrder: order,
+        unit,
+        momentum: false,
+      } satisfies SessionSnap),
+    })
+    return true
+  }, [profile.languageId])
 
   const startStashSession = useCallback(
     async (stashIds?: string[], opts?: { listenSourceId?: string }) => {
@@ -1068,6 +1131,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       profile,
       dueCount,
       writingDueCount,
+      reviewDueCount,
+      startReviewSession,
       lastActiveAt,
       completeOnboarding,
       languagesOnDevice,
@@ -1116,6 +1181,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       profile,
       dueCount,
       writingDueCount,
+      reviewDueCount,
+      startReviewSession,
       lastActiveAt,
       completeOnboarding,
       languagesOnDevice,

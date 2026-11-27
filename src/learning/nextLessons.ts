@@ -2,6 +2,7 @@ import type { Ability, StashedPhrase } from '../data/fixtures'
 import { getPhraseUnit } from '../data/fixtures'
 import { languageById, type LanguageId, type ScriptFamiliarity } from '../data/languages'
 import {
+  builtInLessons,
   extractLessonUnits,
   loadLessonPath,
   parseJourneyPack,
@@ -9,7 +10,9 @@ import {
   type LessonPath,
 } from './journeyPack'
 import { collectLearnerContext } from './tutorSnapshot'
+import { registerBriefLine, type Register } from '../data/register'
 import { languageLockLine, type TutorBriefInput } from './tutorPack'
+import { loadWordBank, type BankWord, type WordBank } from './wordBank'
 
 /** How many lessons one prompt asks for. Small enough to stay on target, big enough to last a few days. */
 export const LESSONS_PER_PROMPT = 3
@@ -21,7 +24,56 @@ export interface LessonBriefInput {
   done: { title: string; sentence: string; gloss: string }[]
   /** Lessons already waiting on the path. */
   queued: { title: string; sentence: string }[]
+  /** Words and interests from every feature. Without it, the learner's known list is used. */
+  bank?: WordBank
   count?: number
+}
+
+function wordLine(word: BankWord): string {
+  const read = word.reading && word.reading !== word.surface ? ` (${word.reading})` : ''
+  const gloss = word.gloss ? ` = ${word.gloss}` : ''
+  return `- ${word.surface}${read}${gloss}`
+}
+
+const SOURCE_NOTE: Record<BankWord['sources'][number], string> = {
+  lesson: 'from a lesson',
+  stash: 'they saved it',
+  lookup: 'they looked it up',
+  song: 'from a song they like',
+  listening: 'from something they listen to',
+}
+
+function wantLine(word: BankWord): string {
+  const source = word.sources.find((s) => s !== 'lesson') ?? word.sources[0]
+  const from = word.from ? ` "${word.from}"` : ''
+  return `${wordLine(word)} — ${SOURCE_NOTE[source]}${source === 'song' || source === 'listening' ? from : ''}`
+}
+
+function bankBlock(bank: WordBank): string {
+  const by = (state: BankWord['state']) => bank.words.filter((w) => w.state === state)
+  const list = (words: BankWord[], cap: number, line = wordLine) =>
+    words.length ? words.slice(0, cap).map(line).join('\n') : '- none yet'
+  const blocks = [
+    `Words they know well (reuse freely)\n${list(by('known'), 30)}`,
+    `Words they are still learning (reuse them to practice)\n${list(by('learning'), 20)}`,
+    `Words they picked and want to learn (teach these first)\n${list(by('want'), 15, wantLine)}`,
+  ]
+  const interests: string[] = []
+  if (bank.songs.length) interests.push(`- Songs: ${bank.songs.join(', ')}`)
+  if (bank.listening.length) interests.push(`- Listens to: ${bank.listening.slice(0, 5).join(', ')}`)
+  if (interests.length) blocks.push(`What they enjoy\n${interests.join('\n')}`)
+  if (bank.journal.length) {
+    blocks.push(
+      `Sentences they wrote in their journal (match these topics; they may contain mistakes)\n${bank.journal.map((l) => `- ${l}`).join('\n')}`,
+    )
+  }
+  if (bank.said.length) {
+    blocks.push(`Sentences they have said aloud\n${bank.said.map((l) => `- ${l}`).join('\n')}`)
+  }
+  if (bank.writingSets.length) {
+    blocks.push(`Writing they can read without help: ${bank.writingSets.join(', ')}`)
+  }
+  return blocks.join('\n\n')
 }
 
 const AID_RULE: Partial<Record<LanguageId, string>> = {
@@ -47,18 +99,28 @@ export function buildLessonsBrief(input: LessonBriefInput): string {
   const queuedLines = input.queued.length
     ? `\nAlready waiting (do not repeat)\n${input.queued.map((l) => `- ${l.title}: ${l.sentence}`).join('\n')}\n`
     : ''
-  const knownLines = learner.known.length
+  const knownLines = input.bank
+    ? ''
+    : learner.known.length
     ? learner.known
         .slice(0, 30)
         .map((k) => `- ${k.surface}${k.reading ? ` (${k.reading})` : ''} = ${k.gloss}`)
         .join('\n')
     : '- nothing yet'
-  const weakLines = learner.weakSpots.length
-    ? learner.weakSpots
+  // With a word bank, slipping means the latest try was a miss, so a word is
+  // never listed as both known and slipping.
+  const weak = input.bank
+    ? input.bank.words
+        .filter((w) => w.state === 'slipping')
+        .map((w) => ({ surface: w.surface, skill: w.missed ?? 'recognition' }))
+    : learner.weakSpots
+  const weakLines = weak.length
+    ? weak
         .slice(0, 6)
         .map((w) => `- ${w.surface} (missed when trying to ${skillVerb(w.skill)} it)`)
         .join('\n')
     : '- nothing lately'
+  const registerLine = registerBriefLine(learner.register)
   const tips = (learner.coachTips ?? []).filter(Boolean)
   const tipLines = tips.length ? `\nKeep these coaching rules\n${tips.map((t) => `- ${t}`).join('\n')}\n` : ''
   const aid = languageId && AID_RULE[languageId] ? `\n${AID_RULE[languageId]}` : ''
@@ -69,13 +131,12 @@ ${languageLockLine(learner.languageName)}
 Learner
 - Language: ${learner.languageName} (${learner.writingSystem})
 - Reading the writing system: ${learner.scriptFamiliarity}
-- Goal: ${learner.goalTitle}
+- Goal: ${learner.goalTitle}${registerLine ? `\n- ${registerLine}` : ''}
 
 Lessons finished (do not repeat these sentences)
 ${doneLines}
 ${queuedLines}
-Words they have (reuse them)
-${knownLines}
+${input.bank ? bankBlock(input.bank) : `Words they have (reuse them)\n${knownLines}`}
 
 Slipping lately (bring one of these back in the first lesson)
 ${weakLines}
@@ -84,8 +145,9 @@ What to write
 Write ${count} lessons that follow on from the finished ones and move toward the goal "${learner.goalTitle}".
 - Each lesson is one short sentence (under 8 words) a person really says in daily life.
 - Each lesson adds ONE new useful word or pattern and reuses words they have. At most 2 new words per lesson.
+- When a word they picked fits the goal, make it the new word (ask) of a lesson.
 - Order them easiest first. Each one builds on the one before.
-- Keep the level just above what they finished. No rare words or long grammar.
+- Keep the level just above what they finished. No rare words or long grammar.${learner.register ? `\n- Write every lesson at the ${learner.register} speech level.` : ''}
 
 Fields for each lesson
 - title: a short can-do, like "Order a coffee"
@@ -140,10 +202,20 @@ export function parseLessonsReply(
     return {
       units: [],
       skipped: wrapped.total,
-      error: 'Those lessons are already on your path. Nothing new was added.',
+      error: 'Those lessons are already in the app. Nothing new was added.',
     }
   }
   return { units: fresh, skipped: wrapped.total - fresh.length }
+}
+
+export interface LessonsStats {
+  done: number
+  known: number
+  learning: number
+  want: number
+  shaky: number
+  journal: number
+  songs: number
 }
 
 /** Everything the prompt needs, read fresh from the device. */
@@ -151,15 +223,24 @@ export async function snapshotLessonsBrief(input: {
   languageId: LanguageId
   scriptFamiliarity: ScriptFamiliarity
   goalId: string
+  register?: Register
   abilities: Ability[]
   stash: StashedPhrase[]
-}): Promise<{ brief: string; path: LessonPath; stats: { done: number; known: number; shaky: number } }> {
-  const [learner, path] = await Promise.all([
-    collectLearnerContext(input),
-    loadLessonPath(input.languageId),
-  ])
-  const seed = getPhraseUnit(input.languageId)
+}): Promise<{
+  brief: string
+  path: LessonPath
+  stats: LessonsStats
+  /** Every sentence already in the app, so a reply can't add a repeat. */
+  existing: { sentence: string }[]
+}> {
+  const register = input.register ?? 'polite'
   const firstDone = input.abilities.find((a) => a.id === 'talk-today')?.status === 'done'
+  const [learner, path, bank] = await Promise.all([
+    collectLearnerContext(input),
+    loadLessonPath(input.languageId, register),
+    loadWordBank(input.languageId, input.stash, firstDone, register),
+  ])
+  const seed = getPhraseUnit(input.languageId, register)
   const finishedUnits = path.units.filter((u) => path.cleared.includes(u.id))
   const done = [
     ...(seed && firstDone
@@ -170,16 +251,30 @@ export async function snapshotLessonsBrief(input: {
   const queued = path.units
     .filter((u) => !path.cleared.includes(u.id))
     .map((u) => ({ title: u.title, sentence: u.sentence }))
-  // Words from finished lessons count as words they have.
-  const lessonWords = finishedUnits.flatMap((u) => [
-    { surface: u.ask, gloss: u.askGloss, reading: u.reading },
-    ...(u.partner ? [u.partner] : []),
-  ])
-  const known = [...learner.known, ...lessonWords]
-  const brief = buildLessonsBrief({ learner: { ...learner, known }, done, queued })
+  const brief = buildLessonsBrief({ learner, done, queued, bank })
+  const count = (state: string) => bank.words.filter((w) => w.state === state).length
+  const existing = [
+    ...path.units.map((u) => ({ sentence: u.sentence })),
+    // The first lesson at both speech levels, and the polite built-ins under a casual path.
+    ...(['polite', 'casual'] as const).flatMap((level) => {
+      const first = getPhraseUnit(input.languageId, level)
+      return first ? [{ sentence: first.targetSentence }] : []
+    }),
+    ...builtInLessons(input.languageId, 'polite').map((u) => ({ sentence: u.sentence })),
+    ...builtInLessons(input.languageId, 'casual').map((u) => ({ sentence: u.sentence })),
+  ]
   return {
     brief,
     path,
-    stats: { done: done.length, known: known.length, shaky: learner.weakSpots.length },
+    existing,
+    stats: {
+      done: done.length,
+      known: count('known'),
+      learning: count('learning'),
+      want: count('want'),
+      shaky: count('slipping'),
+      journal: bank.journal.length,
+      songs: bank.songs.length + bank.listening.length,
+    },
   }
 }
