@@ -47,7 +47,7 @@ export function LyricsPage() {
   const { profile, stash, addStash } = useAppState()
   const guideName = useGuideName()
   const lang = languageById(profile.languageId)
-  const seed = getPhraseUnit(profile.languageId)
+  const seed = getPhraseUnit(profile.languageId, profile.register)
   const [title, setTitle] = useState('')
   const [linesText, setLinesText] = useState('')
   const [paste, setPaste] = useState('')

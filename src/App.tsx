@@ -15,6 +15,8 @@ import { SessionPage } from './pages/SessionPage'
 import { ClearPage } from './pages/ClearPage'
 import { WritingChartPage } from './pages/WritingChartPage'
 import { ScriptSetPage } from './pages/ScriptSetPage'
+import { LanguagePage } from './pages/LanguagePage'
+import { MoreLessonsPage } from './pages/MoreLessonsPage'
 
 function ShellRoutes() {
   return (
@@ -27,6 +29,8 @@ function ShellRoutes() {
         <Route path="/stash" element={<StashPage />} />
         <Route path="/journal" element={<JournalPage />} />
         <Route path="/lyrics" element={<LyricsPage />} />
+        <Route path="/language" element={<LanguagePage />} />
+        <Route path="/lessons/new" element={<MoreLessonsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>

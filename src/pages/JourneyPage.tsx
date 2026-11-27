@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { getPhraseUnit } from '../data/fixtures'
 import { hasWritingChart, writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, writingSetSteps } from '../learning/writingProgress'
+import { loadLessonPath, type LessonPath } from '../learning/journeyPack'
 import { languageById, orthographyLabel } from '../data/languages'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
@@ -23,7 +24,7 @@ export function JourneyPage() {
   } = useAppState()
   const guideName = useGuideName()
   const lang = languageById(profile.languageId)
-  const seedUnit = getPhraseUnit(profile.languageId)
+  const seedUnit = getPhraseUnit(profile.languageId, profile.register)
   const unit = activeUnit ?? seedUnit
   const isLatin = lang.orthographyMode === 'latin-sounds'
   const ortho = orthographyLabel(lang)
@@ -32,6 +33,31 @@ export function JourneyPage() {
   const scriptDone =
     abilities.find((a) => a.id === 'script-basics')?.status === 'done'
   const [writingSteps, setWritingSteps] = useState<ReturnType<typeof writingSetSteps>>([])
+  const [path, setPath] = useState<LessonPath>({ units: [], cleared: [] })
+
+  useEffect(() => {
+    let cancel = false
+    void loadLessonPath(profile.languageId).then((found) => {
+      if (!cancel) setPath(found)
+    })
+    return () => {
+      cancel = true
+    }
+  }, [profile.languageId, talkDone])
+
+  /** The first lesson, then the path. Exactly one lesson is "next". */
+  const lessons = [
+    ...(seedUnit
+      ? [{ id: seedUnit.id, title: seedUnit.title, gloss: seedUnit.targetGloss, done: talkDone }]
+      : []),
+    ...path.units.map((u) => ({
+      id: u.id,
+      title: u.title,
+      gloss: u.gloss,
+      done: path.cleared.includes(u.id),
+    })),
+  ]
+  const nextId = lessons.find((lesson) => !lesson.done)?.id
 
   useEffect(() => {
     let cancel = false
@@ -54,7 +80,10 @@ export function JourneyPage() {
         </p>
         <h1>Getting around daily life</h1>
         <p className="leading-snug font-bold text-ink-soft">
-          Language: <strong className="text-ink">{lang.name}</strong>
+          Language: <strong className="text-ink">{lang.name}</strong> ·{' '}
+          <Link to="/language" className="text-ink underline">
+            Change
+          </Link>
         </p>
         <GuideBubble name={guideName}>
           {isLatin ? (
@@ -72,6 +101,41 @@ export function JourneyPage() {
           )}
         </GuideBubble>
 
+        {lessons.length > 0 && (
+          <section className="grid gap-2 rounded-[22px] border-[3px] border-ink bg-paper/90 p-4" aria-label="Lessons">
+            <p className="text-sm font-extrabold tracking-wide uppercase">
+              Lessons · {lessons.filter((l) => l.done).length} of {lessons.length} done
+            </p>
+            <ol className="m-0 grid list-none gap-1.5 p-0">
+              {lessons.map((lesson, index) => {
+                const isNext = lesson.id === nextId
+                return (
+                  <li
+                    key={lesson.id}
+                    className={`flex items-center gap-3 rounded-2xl border-2 px-3 py-2 font-bold ${
+                      isNext ? 'border-ink bg-cyan/30' : 'border-ink/25'
+                    } ${!lesson.done && !isNext ? 'opacity-60' : ''}`}
+                  >
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-ink text-sm">
+                      {lesson.done ? '✓' : index + 1}
+                    </span>
+                    <span className="grid">
+                      <span>{lesson.title}</span>
+                      <span className="text-sm text-ink-soft">“{lesson.gloss}”</span>
+                    </span>
+                    <span className="ml-auto text-xs font-extrabold uppercase">
+                      {lesson.done ? 'Done' : isNext ? 'Up next' : 'Later'}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+            {!nextId && (
+              <PrimaryCta onClick={() => navigate('/lessons/new')}>Get more lessons</PrimaryCta>
+            )}
+          </section>
+        )}
+
         {!unit && (
           <div className="atmosphere-grid min-w-0 max-w-full rounded-[22px] border-[3px] border-ink p-3 shadow-chunky">
             <p className="mb-2 px-1 text-sm font-extrabold tracking-wide uppercase">
@@ -84,8 +148,10 @@ export function JourneyPage() {
         {unit && (
           <div className="atmosphere-grid min-w-0 max-w-full rounded-[22px] border-[3px] border-ink p-3 shadow-chunky">
             <p className="mb-2 px-1 text-sm font-extrabold tracking-wide uppercase">
-              Current focus: {unit.title}
-              {talkDone ? ' · checkpoint cleared' : ''}
+              Current focus:{' '}
+              {activeUnit?.title ??
+                lessons.find((lesson) => lesson.id === nextId)?.title ??
+                unit.title}
             </p>
             <PathMap
               steps={steps}

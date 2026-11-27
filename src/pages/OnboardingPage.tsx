@@ -11,8 +11,14 @@ import {
 } from '../data/languages'
 import { useAppState } from '../state/AppState'
 import { GuideBubble, PrimaryCta, SoftChoice } from '../components/ui'
+import { RegisterPicker } from '../components/RegisterPicker'
+import {
+  REGISTER_OPTIONS,
+  defaultRegisterFor,
+  type Register,
+} from '../data/register'
 
-type Step = 'language' | 'script' | 'goal' | 'ready'
+type Step = 'language' | 'script' | 'goal' | 'register' | 'ready'
 
 export function OnboardingPage() {
   const { completeOnboarding } = useAppState()
@@ -22,6 +28,8 @@ export function OnboardingPage() {
   const [scriptFamiliarity, setScriptFamiliarity] =
     useState<ScriptFamiliarity>('new')
   const [goalId, setGoalId] = useState<GoalId>('daily')
+  const [register, setRegister] = useState<Register>('polite')
+  const [registerTouched, setRegisterTouched] = useState(false)
   const [displayName, setDisplayName] = useState('Traveler')
 
   const lang = LANGUAGES.find((l) => l.id === languageId)
@@ -38,6 +46,7 @@ export function OnboardingPage() {
       languageId,
       scriptFamiliarity,
       goalId,
+      register,
     })
     navigate('/', { replace: true })
   }
@@ -179,7 +188,10 @@ export function OnboardingPage() {
                 <button
                   key={g.id}
                   type="button"
-                  onClick={() => setGoalId(g.id)}
+                  onClick={() => {
+                    setGoalId(g.id)
+                    if (!registerTouched) setRegister(defaultRegisterFor(g.id))
+                  }}
                   className={`rounded-2xl border-[3px] border-ink bg-paper/95 px-3.5 py-3 text-left font-extrabold shadow-chunky-sm ${
                     goalId === g.id
                       ? 'outline outline-4 outline-cyan outline-offset-2'
@@ -195,6 +207,36 @@ export function OnboardingPage() {
                 type="button"
                 className="min-h-12 rounded-2xl border-[3px] border-ink bg-grid font-extrabold shadow-chunky"
                 onClick={() => setStep('script')}
+              >
+                Back
+              </button>
+              <PrimaryCta onClick={() => setStep('register')}>Next</PrimaryCta>
+            </div>
+          </>
+        )}
+
+        {step === 'register' && lang && script && (
+          <>
+            <h1 className="text-[clamp(1.45rem,6vw,1.9rem)] leading-tight">
+              Who will you talk to most?
+            </h1>
+            <GuideBubble name={lang.guideName}>
+              Many languages change how you speak to friends vs strangers. Pick
+              the one you&apos;ll use most. You can switch anytime in a lesson.
+            </GuideBubble>
+            <RegisterPicker
+              languageId={lang.id}
+              value={register}
+              onChange={(next) => {
+                setRegister(next)
+                setRegisterTouched(true)
+              }}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className="min-h-12 rounded-2xl border-[3px] border-ink bg-grid font-extrabold shadow-chunky"
+                onClick={() => setStep('goal')}
               >
                 Back
               </button>
@@ -227,6 +269,7 @@ export function OnboardingPage() {
                   `${lang!.writingSystem} · ${script!.title}`,
                 ],
                 ['Goal', goal.title],
+                ['Speaking style', REGISTER_OPTIONS[register].title],
               ].map(([label, value]) => (
                 <div
                   key={label}

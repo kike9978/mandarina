@@ -1,12 +1,11 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { getPhraseUnit } from '../data/fixtures'
-import { GOALS, languageById } from '../data/languages'
+import { languageById } from '../data/languages'
 import {
   appendJourney,
   buildJourneyBrief,
-  buildNextLessonBrief,
   parseJourneyPack,
-  parseNextLesson,
 } from '../learning/journeyPack'
 import { buildRetryBrief, parseRetryPack, saveRetryTasks } from '../learning/retryTasks'
 import { buildNextMarksBrief, parseNextMarks, saveNextMarks } from '../learning/nextMarks'
@@ -15,25 +14,21 @@ import { PrimaryCta } from './ui'
 
 export function JourneyCoach() {
   const { profile } = useAppState()
+  const navigate = useNavigate()
   const lang = languageById(profile.languageId)
   const [languageName, setLanguageName] = useState(lang.name)
   const [paste, setPaste] = useState('')
-  const [nextPaste, setNextPaste] = useState('')
   const [retryPaste, setRetryPaste] = useState('')
   const [message, setMessage] = useState<string | null>(null)
-  const [nextMessage, setNextMessage] = useState<string | null>(null)
   const [retryMessage, setRetryMessage] = useState<string | null>(null)
   const [marksPaste, setMarksPaste] = useState('')
   const [marksMessage, setMarksMessage] = useState<string | null>(null)
   const retryBrief = buildRetryBrief(languageName.trim() || lang.name, [])
-  const seed = getPhraseUnit(profile.languageId)
+  const seed = getPhraseUnit(profile.languageId, profile.register)
   const marksBrief = buildNextMarksBrief(
     languageName.trim() || lang.name,
     seed ? [seed.items[0]?.surface ?? ''].filter(Boolean) : [],
   )
-  const goalTitle = GOALS.find((goal) => goal.id === profile.goalId)?.title ?? 'Talk about daily life'
-  const known = seed ? [seed.targetSentence] : []
-  const nextBrief = buildNextLessonBrief(languageName.trim() || lang.name, goalTitle, known)
   const brief = buildJourneyBrief(languageName.trim() || lang.name)
   const sameLanguage = languageName.trim().toLowerCase() === lang.name.toLowerCase()
 
@@ -89,17 +84,6 @@ export function JourneyCoach() {
     )
   }
 
-  async function saveNext() {
-    const aid = sameLanguage ? profile.languageId : undefined
-    const parsed = parseNextLesson(nextPaste, languageName.trim() || lang.name, aid)
-    if (parsed.error || !parsed.unit) {
-      setNextMessage(parsed.error ?? 'Nothing was imported.')
-      return
-    }
-    await appendJourney(profile.languageId, languageName.trim() || lang.name, [parsed.unit])
-    setNextMessage(`Saved one lesson for ${goalTitle}. It does not count as known yet.`)
-  }
-
   return (
     <>
     <section className="grid gap-2.5 rounded-[22px] border-[3px] border-ink bg-paper/90 p-4">
@@ -134,26 +118,11 @@ export function JourneyCoach() {
       {message && <p className="font-bold">{message}</p>}
     </section>
     <section className="grid gap-2.5 rounded-[22px] border-[3px] border-ink bg-paper/90 p-4">
-      <h2 className="text-[1.15rem]">Next lesson</h2>
+      <h2 className="text-[1.15rem]">Next lessons</h2>
       <p className="font-bold text-ink-soft">
-        One new move for {goalTitle}. The paste adds a single unit and does not mark it known.
+        Lessons written from your progress: what you finished, your words, and what keeps slipping.
       </p>
-      <textarea className="min-h-28 rounded-xl border-[2.5px] border-ink bg-paper p-3 font-bold" readOnly value={nextBrief} />
-      <button
-        type="button"
-        className="min-h-11 font-extrabold"
-        onClick={() => void navigator.clipboard.writeText(nextBrief).then(() => setNextMessage('Brief copied.'))}
-      >
-        Copy the next-lesson brief
-      </button>
-      <textarea
-        className="min-h-28 rounded-xl border-[2.5px] border-ink bg-paper p-3 font-bold"
-        value={nextPaste}
-        onChange={(event) => setNextPaste(event.target.value)}
-        placeholder="Paste one unit"
-      />
-      <PrimaryCta onClick={() => void saveNext()}>Save this lesson</PrimaryCta>
-      {nextMessage && <p className="font-bold">{nextMessage}</p>}
+      <PrimaryCta onClick={() => navigate('/lessons/new')}>Get your next lessons</PrimaryCta>
     </section>
     <section className="grid gap-2.5 rounded-[22px] border-[3px] border-ink bg-paper/90 p-4">
       <h2 className="text-[1.15rem]">Retry these misses</h2>

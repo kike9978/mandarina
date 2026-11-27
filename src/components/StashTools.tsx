@@ -48,7 +48,7 @@ export function StashSheet({
   initialExample?: string
 }) {
   const { profile } = useAppState()
-  const sample = getPhraseUnit(profile.languageId)
+  const sample = getPhraseUnit(profile.languageId, profile.register)
   const [surface, setSurface] = useState(initialSurface)
   const [gloss, setGloss] = useState('')
   const [reading, setReading] = useState('')
@@ -270,6 +270,7 @@ export function TutorPackSheet({
       languageId: profile.languageId,
       scriptFamiliarity: profile.scriptFamiliarity,
       goalId: profile.goalId,
+      register: profile.register,
       abilities,
       stash,
     }).then((text) => {

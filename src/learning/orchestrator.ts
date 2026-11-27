@@ -44,7 +44,7 @@ export function decideDailyPlan(input: {
   writingDue?: number
   bossReady?: boolean
   writingNoun?: string
-  /** The only shipped phrase unit is already cleared. */
+  /** Every lesson on the path is cleared. */
   lessonCleared?: boolean
 }): DailyPlan {
   const now = input.now ?? new Date()
@@ -123,9 +123,9 @@ export function decideDailyPlan(input: {
     return withExtras({
       kind: 'parked',
       route: '/session',
-      headline: 'This is the lesson we have',
-      body: 'The first sentence is cleared. Nothing is due.',
-      ctaLabel: 'Practice it again',
+      headline: 'You finished your lesson path',
+      body: 'Every lesson is cleared and nothing is due.',
+      ctaLabel: 'Practice the first lesson again',
     })
   }
 

@@ -13,6 +13,7 @@ import {
   SESSION_STEPS,
   buildAbilities,
   getPhraseUnit,
+  PHRASE_UNITS,
   type Ability,
   type ActivityId,
   type PathStep,
@@ -28,9 +29,20 @@ import type {
   ScriptFamiliarity,
 } from '../data/languages'
 import { languageById } from '../data/languages'
+import {
+  applyRegister,
+  defaultRegisterFor,
+  isRegister,
+  type Register,
+} from '../data/register'
 import { db } from '../db/mandarinaDb'
 import { ensureSeeded, loadAbilitiesForProfile, setAbilityStatus, syncAbilitiesForProfile } from '../db/seed'
-import { loadJourney, openJourneyUnit, toPhraseUnit } from '../learning/journeyPack'
+import {
+  clearJourneyUnit,
+  loadLessonPath,
+  openJourneyUnit,
+  toPhraseUnit,
+} from '../learning/journeyPack'
 import { loadRetryTasks, retryToComebacks } from '../learning/retryTasks'
 import type { AttemptOutcome, Facet } from '../db/types'
 import {
@@ -131,11 +143,72 @@ async function persistStashLearningItem(input: {
   }
 }
 
+const langProfileKey = (id: LanguageId) => `lang-profile:${id}`
+
+/** Remember per-language choices so switching back keeps the learner's script level. */
+async function rememberLanguage(
+  id: LanguageId,
+  scriptFamiliarity: ScriptFamiliarity,
+): Promise<void> {
+  await db.settings.put({
+    key: langProfileKey(id),
+    value: JSON.stringify({ scriptFamiliarity }),
+  })
+}
+
+async function loadLanguagesOnDevice(current: LanguageId): Promise<LanguageId[]> {
+  const rows = await db.settings
+    .where('key')
+    .startsWith('lang-profile:')
+    .toArray()
+  const ids = new Set<LanguageId>([current])
+  for (const row of rows) ids.add(row.key.slice('lang-profile:'.length) as LanguageId)
+  return [...ids]
+}
+
+async function readLanguageData(languageId: LanguageId) {
+  const rows = await db.stash.where('languageId').equals(languageId).toArray()
+  const stash: StashedPhrase[] = rows.map((r) => ({
+    id: r.id,
+    surface: r.surface,
+    gloss: r.gloss,
+    reading: r.reading,
+    exampleSentence: r.exampleSentence,
+    abilityTag: r.abilityTag,
+    source: r.source,
+    sourceId: r.sourceId,
+  }))
+  const posts = await db.listeningSources
+    .where('languageId')
+    .equals(languageId)
+    .toArray()
+  const listeningSources: ListeningSource[] = posts.map((row) => ({
+    id: row.id,
+    languageId: row.languageId as LanguageId,
+    abilityId: row.abilityId,
+    title: row.title,
+    creator: row.creator,
+    medium: row.medium,
+    search: row.search,
+    url: row.url,
+    why: row.why,
+    listenFor: row.listenFor,
+    transcript: row.transcript,
+    status: row.status,
+    createdAt: row.createdAt,
+  }))
+  const clears = await db.settings.get(`boss-clears:${languageId}`)
+  const bossClears = Number(clears?.value ?? 0) || 0
+  return { stash, listeningSources, bossClears }
+}
+
 export interface LearnerProfile {
   displayName: string
   languageId: LanguageId
   scriptFamiliarity: ScriptFamiliarity
   goalId: GoalId
+  /** Speech level for lessons and tutor briefs. */
+  register: Register
   journeyDay: number
 }
 
@@ -144,6 +217,7 @@ const defaultProfile: LearnerProfile = {
   languageId: 'ja',
   scriptFamiliarity: 'new',
   goalId: 'daily',
+  register: 'polite',
   journeyDay: 1,
 }
 
@@ -168,6 +242,15 @@ interface AppStateValue {
   writingDueCount: number
   lastActiveAt: string | null
   completeOnboarding: (profile: Omit<LearnerProfile, 'journeyDay'>) => void
+  /** Languages this device has studied (always includes the active one). */
+  languagesOnDevice: LanguageId[]
+  /** Make another language active. Familiarity is only needed for a language new to this device. */
+  switchLanguage: (
+    languageId: LanguageId,
+    scriptFamiliarity?: ScriptFamiliarity,
+  ) => Promise<void>
+  /** Switch polite / casual. Swaps the shipped lesson in place mid-session. */
+  setRegister: (register: Register) => Promise<void>
   steps: PathStep[]
   scriptSteps: ScriptPathStep[]
   currentActivity: ActivityId
@@ -229,6 +312,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [dueCount, setDueCount] = useState(0)
   const [writingDueCount, setWritingDueCount] = useState(0)
   const [lastActiveAt, setLastActiveAt] = useState<string | null>(null)
+  const [languagesOnDevice, setLanguagesOnDevice] = useState<LanguageId[]>([])
 
   const refreshDueCounts = useCallback(async (languageId: string) => {
     const [due, writing] = await Promise.all([
@@ -278,6 +362,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           languageId: existing.languageId as LanguageId,
           scriptFamiliarity: existing.scriptFamiliarity as ScriptFamiliarity,
           goalId: existing.goalId as GoalId,
+          register: isRegister(existing.register)
+            ? existing.register
+            : defaultRegisterFor(existing.goalId),
           journeyDay: existing.journeyDay,
         }
         if (!cancelled) {
@@ -288,45 +375,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             await loadAbilitiesForProfile(p.languageId, p.scriptFamiliarity),
           )
           await syncAbilitiesForProfile(p.languageId, p.scriptFamiliarity)
-          const rows = await db.stash
-            .where('languageId')
-            .equals(p.languageId)
-            .toArray()
-          setStash(
-            rows.map((r) => ({
-              id: r.id,
-              surface: r.surface,
-              gloss: r.gloss,
-              reading: r.reading,
-              exampleSentence: r.exampleSentence,
-              abilityTag: r.abilityTag,
-              source: r.source,
-              sourceId: r.sourceId,
-            })),
-          )
-          const posts = await db.listeningSources
-            .where('languageId')
-            .equals(p.languageId)
-            .toArray()
-          setListeningSources(
-            posts.map((row) => ({
-              id: row.id,
-              languageId: row.languageId as LanguageId,
-              abilityId: row.abilityId,
-              title: row.title,
-              creator: row.creator,
-              medium: row.medium,
-              search: row.search,
-              url: row.url,
-              why: row.why,
-              listenFor: row.listenFor,
-              transcript: row.transcript,
-              status: row.status,
-              createdAt: row.createdAt,
-            })),
-          )
-          const clears = await db.settings.get(`boss-clears:${p.languageId}`)
-          setBossClears(Number(clears?.value ?? 0) || 0)
+          const data = await readLanguageData(p.languageId)
+          setStash(data.stash)
+          setListeningSources(data.listeningSources)
+          setBossClears(data.bossClears)
+          await rememberLanguage(p.languageId, p.scriptFamiliarity)
+          setLanguagesOnDevice(await loadLanguagesOnDevice(p.languageId))
           await refreshDueCounts(p.languageId)
         }
       } else {
@@ -348,7 +402,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
               onboarded: true,
             })
             if (!cancelled) {
-              setProfile({ ...defaultProfile, ...parsed })
+              setProfile({
+                ...defaultProfile,
+                ...parsed,
+                register: isRegister(parsed.register)
+                  ? parsed.register
+                  : defaultRegisterFor(parsed.goalId),
+              })
               setOnboarded(true)
               setAbilities(
                 await loadAbilitiesForProfile(
@@ -423,23 +483,31 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         languageId: full.languageId,
         scriptFamiliarity: full.scriptFamiliarity,
         goalId: full.goalId,
+        register: full.register,
         journeyDay: full.journeyDay,
         createdAt: now,
         lastActiveAt: now,
         onboarded: true,
       })
       await syncAbilitiesForProfile(full.languageId, full.scriptFamiliarity)
+      await rememberLanguage(full.languageId, full.scriptFamiliarity)
+      setLanguagesOnDevice(await loadLanguagesOnDevice(full.languageId))
       await refreshDueCounts(full.languageId)
     },
     [refreshDueCounts],
   )
 
   const startSession = useCallback(async () => {
-    const journey = await loadJourney(profile.languageId)
-    const open = journey ? openJourneyUnit(journey) : null
+    // The first lesson comes first; after it, the next lesson on the path.
+    // With every lesson done, practice the first one again.
+    const firstDone =
+      abilities.find((a) => a.id === 'talk-today')?.status === 'done'
+    const open = firstDone
+      ? openJourneyUnit(await loadLessonPath(profile.languageId))
+      : null
     const seed = open
       ? toPhraseUnit(open, profile.languageId)
-      : getPhraseUnit(profile.languageId)
+      : getPhraseUnit(profile.languageId, profile.register)
     if (!seed) return
 
     void clearOutcome()
@@ -496,7 +564,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         momentum: false,
       } satisfies SessionSnap),
     })
-  }, [profile.languageId, stash.length, lastActiveAt])
+  }, [abilities, profile.languageId, profile.register, stash.length, lastActiveAt])
 
   const startStashSession = useCallback(
     async (stashIds?: string[], opts?: { listenSourceId?: string }) => {
@@ -555,7 +623,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [profile.languageId])
 
   const startBossSession = useCallback(async () => {
-    const seed = getPhraseUnit(profile.languageId)
+    const seed = getPhraseUnit(profile.languageId, profile.register)
     const withExample = stash.filter((s) => s.exampleSentence?.trim())
     const fromStash = !seed
       ? buildUnitFromStash(
@@ -604,7 +672,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         momentum: true,
       } satisfies SessionSnap),
     })
-  }, [profile.languageId, stash])
+  }, [profile.languageId, profile.register, stash])
 
   const recordBossClear = useCallback(async () => {
     const next = bossClears + 1
@@ -618,7 +686,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const talkTodayDone =
     abilities.find((a) => a.id === 'talk-today')?.status === 'done'
   const stashWithExample = stash.filter((s) => s.exampleSentence?.trim()).length
-  const phraseReadyNow = Boolean(getPhraseUnit(profile.languageId))
+  const phraseReadyNow = Boolean(getPhraseUnit(profile.languageId, profile.register))
   const bossReady = isBossReady({
     needsScriptFirst,
     phraseReady: phraseReadyNow,
@@ -677,6 +745,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             ),
           )
           await setAbilityStatus(profile.languageId, 'talk-today', 'done')
+          if (activeUnit?.id.startsWith('journey:')) {
+            await clearJourneyUnit(profile.languageId, activeUnit.id)
+          }
         }
         if (activeSessionId) await endDbSession(activeSessionId)
         const stamp = new Date().toISOString()
@@ -777,6 +848,70 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setScriptSteps(SCRIPT_SESSION_STEPS)
     setActiveSessionId(null)
   }, [])
+
+  const switchLanguage = useCallback(
+    async (languageId: LanguageId, familiarity?: ScriptFamiliarity) => {
+      if (languageId === profile.languageId) return
+      resetSession()
+      resetScriptSession()
+      await rememberLanguage(profile.languageId, profile.scriptFamiliarity)
+      const stored = await db.settings.get(langProfileKey(languageId))
+      let scriptFamiliarity: ScriptFamiliarity = familiarity ?? 'new'
+      if (!familiarity && stored?.value) {
+        try {
+          scriptFamiliarity =
+            (JSON.parse(stored.value) as { scriptFamiliarity?: ScriptFamiliarity })
+              .scriptFamiliarity ?? 'new'
+        } catch {
+          /* keep default */
+        }
+      }
+      const next: LearnerProfile = { ...profile, languageId, scriptFamiliarity }
+      await db.profiles.update('local', { languageId, scriptFamiliarity })
+      await syncAbilitiesForProfile(languageId, scriptFamiliarity)
+      const [nextAbilities, data] = await Promise.all([
+        loadAbilitiesForProfile(languageId, scriptFamiliarity),
+        readLanguageData(languageId),
+      ])
+      await rememberLanguage(languageId, scriptFamiliarity)
+      setProfile(next)
+      setAbilities(nextAbilities)
+      setStash(data.stash)
+      setListeningSources(data.listeningSources)
+      setBossClears(data.bossClears)
+      setLanguagesOnDevice(await loadLanguagesOnDevice(languageId))
+      await refreshDueCounts(languageId)
+    },
+    [profile, resetSession, resetScriptSession, refreshDueCounts],
+  )
+
+  const setRegister = useCallback(
+    async (register: Register) => {
+      if (register === profile.register) return
+      setProfile((prev) => ({ ...prev, register }))
+      await db.profiles.update('local', { register })
+      // Only the shipped lesson has register variants; imported lines keep theirs.
+      const shipped = getPhraseUnit(profile.languageId, profile.register)
+      if (!activeUnit || !shipped || activeUnit.id !== shipped.id) return
+      const swapped: PhraseUnit = {
+        ...applyRegister(PHRASE_UNITS[profile.languageId], register),
+        comebackItems: activeUnit.comebackItems,
+      }
+      setActiveUnit(swapped)
+      const snapRow = await db.settings.get(SESSION_SNAP_KEY)
+      if (!snapRow?.value) return
+      try {
+        const snap = JSON.parse(snapRow.value) as SessionSnap
+        await db.settings.put({
+          key: SESSION_SNAP_KEY,
+          value: JSON.stringify({ ...snap, unit: swapped }),
+        })
+      } catch {
+        /* a broken snap is replaced on the next session */
+      }
+    },
+    [activeUnit, profile.languageId, profile.register],
+  )
 
   const rewindScriptToSee = useCallback(() => {
     setCurrentScriptActivity('see')
@@ -935,6 +1070,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       writingDueCount,
       lastActiveAt,
       completeOnboarding,
+      languagesOnDevice,
+      switchLanguage,
+      setRegister,
       steps,
       scriptSteps,
       currentActivity,
@@ -980,6 +1118,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       writingDueCount,
       lastActiveAt,
       completeOnboarding,
+      languagesOnDevice,
+      switchLanguage,
+      setRegister,
       steps,
       scriptSteps,
       currentActivity,

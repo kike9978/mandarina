@@ -53,6 +53,7 @@ export function BossChallenge({
     languageName: languageById(profile.languageId).name,
     sentence: unit.targetSentence,
     gloss: unit.targetGloss,
+    register: unit.register,
   })
 
   const startChat = async () => {

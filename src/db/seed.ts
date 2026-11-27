@@ -1,6 +1,7 @@
 import { createEmptyCard, type Card } from 'ts-fsrs'
 import { PHRASE_UNITS, SCRIPT_SESSION_STEPS, buildAbilities, type Ability } from '../data/fixtures'
 import { LANGUAGES, SCRIPT_GLYPHS, type LanguageId } from '../data/languages'
+import { CASUAL_VARIANTS, registerOnlyItems } from '../data/register'
 import { db } from './mandarinaDb'
 import type { DbFsrsCard, DbItem, Facet } from './types'
 import { loadClearedSets } from '../learning/writingProgress'
@@ -30,8 +31,20 @@ async function upsertPhraseItems(): Promise<void> {
   const items: DbItem[] = []
   const cards: DbFsrsCard[] = []
   for (const lang of LANGUAGES) {
-    const unit = PHRASE_UNITS[lang.id as LanguageId]
-    for (const it of unit.items) {
+    const languageId = lang.id as LanguageId
+    const unit = PHRASE_UNITS[languageId]
+    const polite = new Set(unit.items.map((it) => it.id))
+    // Casual-only pieces (する, 해, aku) get rows too, so reviews can find them.
+    const rows = [
+      ...unit.items.map((it) => ({ it, sentence: unit.targetSentence })),
+      ...registerOnlyItems(languageId)
+        .filter((it) => !polite.has(it.id))
+        .map((it) => ({
+          it,
+          sentence: CASUAL_VARIANTS[languageId]?.targetSentence ?? unit.targetSentence,
+        })),
+    ]
+    for (const { it, sentence } of rows) {
       const id = `${lang.id}:phrase:${it.id}`
       items.push({
         id,
@@ -42,7 +55,7 @@ async function upsertPhraseItems(): Promise<void> {
         gloss: it.gloss,
         type: 'word',
         source: 'seed',
-        exampleSentence: unit.targetSentence,
+        exampleSentence: sentence,
         abilityId: unit.abilityId,
       })
       const existing = await db.fsrsCards.get(`${id}:recognition`)
@@ -114,6 +127,8 @@ export async function ensureSeeded(): Promise<void> {
     await db.fsrsCards.bulkPut(cards)
     await db.settings.put({ key: 'seeded-v1', value: '1' })
   })
+  // First run: add the rows only the casual lesson uses.
+  await upsertPhraseItems()
 }
 
 export async function syncAbilitiesForProfile(

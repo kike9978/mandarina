@@ -24,7 +24,8 @@ import {
 import { useAppState } from '../state/AppState'
 import { PrimaryCta } from '../components/ui'
 import { RubyText, SessionChrome } from '../components/SessionBits'
-import { WriteCanvas } from '../components/WriteCanvas'
+import { WritePad } from '../components/StrokeQuiz'
+import { hasStrokeCheck } from '../learning/strokeData'
 
 export function ScriptSetPage() {
   const navigate = useNavigate()
@@ -64,7 +65,7 @@ export function ScriptSetPage() {
       const stageNow = checkStage(profile.scriptFamiliarity, next?.index ?? 0)
       setStage(stageNow)
       const known = retrievedGlyphs(rows, cleared)
-      const unit = getPhraseUnit(profile.languageId)
+      const unit = getPhraseUnit(profile.languageId, profile.register)
       if (stageNow === 'comfortable' && unit?.sentenceParts?.length) {
         setKnownLine(
           hideRetrievedAid(unit.sentenceParts, known).map((part) =>
@@ -246,10 +247,12 @@ export function ScriptSetPage() {
           {traceable && (
             <div className="grid gap-2">
               <p className="font-bold">
-                Trace it with your finger. Tracing is practice. It is not checked.
+                {hasStrokeCheck(seeMark.glyph, profile.languageId)
+                  ? 'Write it with your finger. Each stroke is checked for order and direction.'
+                  : 'Trace it with your finger. Tracing is practice. It is not checked.'}
               </p>
               {/* Keyed per mark so each one starts on a clean sheet. */}
-              <WriteCanvas key={seeMark.glyph} ghost={seeMark.glyph} ghostOpacity={0.28} />
+              <WritePad key={seeMark.glyph} glyph={seeMark.glyph} languageId={profile.languageId} />
             </div>
           )}
           <PrimaryCta onClick={() => setSeeIndex(seeIndex + 1)}>

@@ -5,6 +5,7 @@ import {
   Music,
   NotebookPen,
   Pencil,
+  Sparkles,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -12,7 +13,7 @@ import { getPhraseUnit, hasPhraseUnit, HOME_SOFT, phrasePathOpen } from '../data
 import { writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, lockedWritingSets, nextWritingSet } from '../learning/writingProgress'
 import { languageById, orthographyLabel } from '../data/languages'
-import { loadJourney, lockedJourneyTitle, openJourneyUnit, toPhraseUnit } from '../learning/journeyPack'
+import { loadLessonPath, lockedJourneyTitle, openJourneyUnit, toPhraseUnit } from '../learning/journeyPack'
 import { decideDailyPlan } from '../learning/orchestrator'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
@@ -40,9 +41,11 @@ export function HomePage() {
   } = useAppState()
   const guideName = useGuideName()
   const lang = languageById(profile.languageId)
-  const seedUnit = getPhraseUnit(profile.languageId)
+  const seedUnit = getPhraseUnit(profile.languageId, profile.register)
   const [journeyUnit, setJourneyUnit] = useState<ReturnType<typeof getPhraseUnit>>(null)
   const [journeyLocked, setJourneyLocked] = useState<string | null>(null)
+  /** Lesson numbers count the first lesson as lesson 1. */
+  const [lessonCount, setLessonCount] = useState({ total: 1, done: 0 })
   const unit = journeyUnit ?? seedUnit
   const focusAbility = abilities.find((a) => a.id === 'talk-today')
   const scriptAbility = abilities.find((a) => a.id === 'script-basics')
@@ -66,11 +69,18 @@ export function HomePage() {
 
   useEffect(() => {
     let cancel = false
-    void loadJourney(profile.languageId).then((stored) => {
+    void loadLessonPath(profile.languageId).then((path) => {
       if (cancel) return
-      const open = stored ? openJourneyUnit(stored) : null
+      // The path opens after the first lesson.
+      const open = lessonCleared ? openJourneyUnit(path) : null
       setJourneyUnit(open ? toPhraseUnit(open, profile.languageId) : null)
-      setJourneyLocked(stored ? lockedJourneyTitle(stored) : null)
+      setJourneyLocked(lessonCleared ? lockedJourneyTitle(path) : path.units[0]?.title ?? null)
+      setLessonCount({
+        total: path.units.length + 1,
+        done:
+          (lessonCleared ? 1 : 0) +
+          path.units.filter((u) => path.cleared.includes(u.id)).length,
+      })
     })
     return () => {
       cancel = true
@@ -218,6 +228,16 @@ export function HomePage() {
     })
   }
 
+  const lessonsLeft = lessonCount.total - lessonCount.done
+  if (lessonCleared && lessonsLeft > 0 && lessonsLeft <= 1) {
+    nextUp.push({
+      key: 'more-lessons',
+      icon: Sparkles,
+      label: 'One lesson left · get your next ones',
+      onClick: () => navigate('/lessons/new'),
+    })
+  }
+
   const library: { to: string; icon: typeof Pencil; label: string; dot?: boolean }[] = [
     { to: '/journey#listen', icon: Headphones, label: 'Listen', dot: listenWaiting },
     { to: '/lyrics', icon: Music, label: 'Lyrics' },
@@ -239,7 +259,12 @@ export function HomePage() {
           <p className="font-display text-[1.55rem] font-semibold sm:text-[1.7rem]">
             Good day, {profile.displayName}
           </p>
-          <p className="font-bold text-ink-soft">{lang.name}</p>
+          <p className="font-bold text-ink-soft">
+            {lang.name} ·{' '}
+            <Link to="/language" className="text-ink underline">
+              Change
+            </Link>
+          </p>
         </header>
 
         {hero === 'writing' && (
@@ -280,23 +305,48 @@ export function HomePage() {
 
         {hero === 'journey' && journeyUnit && (
           <section className={heroCard}>
-            <p className={eyebrow}>{journeyUnit.title}</p>
-            <h1 className={heroTitle}>{journeyUnit.targetSentence}</h1>
-            {journeyLocked && (
-              <p className="font-bold text-ink-soft">{journeyLocked} stays locked</p>
-            )}
-            <PrimaryCta onClick={startPhrase}>Start this unit</PrimaryCta>
+            <p className={eyebrow}>
+              Lesson {lessonCount.done + 1} of {lessonCount.total} · {journeyUnit.title}
+            </p>
+            <h1 className={heroTitle}>{journeyUnit.targetGloss}</h1>
+            <p className="leading-snug font-bold">{journeyUnit.focusWhy}</p>
+            <p className="text-[0.92rem] font-bold text-ink-soft">
+              {journeyUnit.estimatedMinutes} min · {journeyUnit.activityCount} activities
+              {journeyLocked ? ` · then: ${journeyLocked}` : ''}
+            </p>
+            <PrimaryCta onClick={startPhrase}>Start lesson {lessonCount.done + 1}</PrimaryCta>
           </section>
         )}
 
-        {hero === 'phrase' && unit && (
+        {hero === 'phrase' && unit && plan.kind === 'parked' && (
           <section className={heroCard}>
-            <p className={eyebrow}>Today</p>
+            <p className={eyebrow}>
+              {lessonCount.done} of {lessonCount.total} lessons done
+            </p>
+            <h1 className={heroTitle}>You finished your lesson path</h1>
+            <p className="leading-snug font-bold">
+              Your AI chat can write the next lessons from what you've finished,
+              the words you have, and what keeps slipping.
+            </p>
+            <PrimaryCta onClick={() => navigate('/lessons/new')}>Get more lessons</PrimaryCta>
+            <button
+              type="button"
+              className="min-h-11 text-sm font-extrabold text-ink-soft underline decoration-2 underline-offset-4"
+              onClick={launchPlan}
+            >
+              {plan.ctaLabel}
+            </button>
+          </section>
+        )}
+
+        {hero === 'phrase' && unit && plan.kind !== 'parked' && (
+          <section className={heroCard}>
+            <p className={eyebrow}>
+              {lessonCleared ? 'Today' : `Lesson 1 of ${lessonCount.total}`}
+            </p>
             <h1 className={heroTitle}>{plan.headline}</h1>
             <p className="leading-snug font-bold">
-              {plan.kind === 'welcome_back' ||
-              plan.kind === 'comeback' ||
-              plan.kind === 'parked'
+              {plan.kind === 'welcome_back' || plan.kind === 'comeback'
                 ? plan.body
                 : unit.focusWhy}
             </p>
@@ -305,12 +355,12 @@ export function HomePage() {
               {activeUnit?.activityCount ?? unit.activityCount} activities
               {sessionCleared || focusAbility?.status === 'done'
                 ? ' · checkpoint cleared'
-                : ''}
+                : journeyLocked
+                  ? ` · then: ${journeyLocked}`
+                  : ''}
             </p>
             <GuideBubble name={guideName}>
-              {plan.kind === 'parked'
-                ? 'Nothing new is waiting. Practice the sentence again, or come back when a review is due.'
-                : plan.kind === 'welcome_back'
+              {plan.kind === 'welcome_back'
                   ? 'Missed you. We’ll keep it gentle today.'
                   : `You're learning to say what you're doing today in ${lang.name}. Ready when you are!`}
             </GuideBubble>

@@ -1,4 +1,5 @@
 import { getPhraseUnit, hasPhraseUnit } from '../data/fixtures'
+import type { Register } from '../data/register'
 import {
   GOALS,
   languageById,
@@ -30,12 +31,13 @@ export async function collectLearnerContext(input: {
   languageId: LanguageId
   scriptFamiliarity: 'new' | 'some' | 'comfortable'
   goalId: string
+  register?: Register
   abilities: Ability[]
   stash: StashedPhrase[]
 }): Promise<TutorBriefInput & { stopTitle: string }> {
   const lang = languageById(input.languageId)
   const goal = GOALS.find((g) => g.id === input.goalId)?.title ?? 'Talk about daily life'
-  const unit = getPhraseUnit(input.languageId)
+  const unit = getPhraseUnit(input.languageId, input.register)
   const familiarity =
     scriptLevelsFor(lang).find((l) => l.id === input.scriptFamiliarity)?.title ??
     input.scriptFamiliarity
@@ -71,7 +73,7 @@ export async function collectLearnerContext(input: {
     })),
   ]
 
-  const attempts = await db.attempts.orderBy('createdAt').reverse().limit(40).toArray()
+  const attempts = await db.attempts.orderBy('createdAt').reverse().limit(150).toArray()
   const weak: { surface: string; skill: string }[] = []
   const seen = new Set<string>()
   for (const a of attempts) {
@@ -80,6 +82,7 @@ export async function collectLearnerContext(input: {
     }
     if (!a.itemId) continue
     const item = await db.items.get(a.itemId)
+    if (item && item.languageId !== input.languageId) continue
     const surface = item?.surface
     if (!surface || seen.has(surface)) continue
     seen.add(surface)
@@ -92,6 +95,7 @@ export async function collectLearnerContext(input: {
     writingSystem: lang.writingSystem,
     scriptFamiliarity: familiarity,
     goalTitle: goal,
+    register: input.register,
     phraseReady,
     scriptWarmupNeeded,
     latinSounds,
@@ -107,6 +111,7 @@ export async function snapshotTutorBrief(input: {
   languageId: LanguageId
   scriptFamiliarity: 'new' | 'some' | 'comfortable'
   goalId: string
+  register?: Register
   abilities: Ability[]
   stash: StashedPhrase[]
 }): Promise<string> {
@@ -118,6 +123,7 @@ export async function snapshotFindListenBrief(input: {
   languageId: LanguageId
   scriptFamiliarity: 'new' | 'some' | 'comfortable'
   goalId: string
+  register?: Register
   abilities: Ability[]
   stash: StashedPhrase[]
   sources: ListeningSource[]
@@ -133,6 +139,7 @@ export async function snapshotPullLinesBrief(input: {
   languageId: LanguageId
   scriptFamiliarity: 'new' | 'some' | 'comfortable'
   goalId: string
+  register?: Register
   abilities: Ability[]
   stash: StashedPhrase[]
   source: ListeningSource
@@ -152,6 +159,7 @@ export async function snapshotProcessWordsBrief(input: {
   languageId: LanguageId
   scriptFamiliarity: 'new' | 'some' | 'comfortable'
   goalId: string
+  register?: Register
   abilities: Ability[]
   stash: StashedPhrase[]
   source: ListeningSource

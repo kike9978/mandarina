@@ -1,5 +1,5 @@
 import type { PhraseUnit } from '../data/fixtures'
-import { saidTarget } from './templateBridge'
+import { saidAltRegister, saidTarget } from './templateBridge'
 
 export interface ConversationBrief {
   title: string
@@ -28,7 +28,9 @@ export interface ConversationProvider {
 }
 
 function usedTarget(unit: PhraseUnit, learnerText: string): boolean {
-  return saidTarget(learnerText, unit)
+  if (saidTarget(learnerText, unit)) return true
+  // Polite to a friend is stiff but fine. Casual to a coworker is not.
+  return unit.register === 'casual' && saidAltRegister(learnerText, unit)
 }
 
 /** Canned roleplay — no network. Reuses the unit sentence. */
@@ -42,7 +44,9 @@ export class MockConversationProvider implements ConversationProvider {
       title: stash ? 'Use your stashed phrases' : 'Talk about today',
       scene: stash
         ? 'A friend just bumped into you and wants to hear the phrase you stashed.'
-        : 'A classmate asks what you’re doing today — use the sentence you just built.',
+        : unit.register === 'casual'
+          ? 'A close friend asks what you’re doing today — use the sentence you just built.'
+          : 'A coworker you don’t know well asks what you’re doing today — use the sentence you just built.',
       targets: [unit.targetGloss],
       prompt: stash
         ? 'Try to use your phrase in a short reply.'
@@ -58,7 +62,9 @@ export class MockConversationProvider implements ConversationProvider {
       npcMessage:
         unit.origin === 'stash'
           ? `Hey — what was that you wanted to say? Something like “${unit.targetGloss}”?`
-          : 'Hey! What are you doing today?',
+          : unit.register === 'casual'
+            ? 'Hey! What are you doing today?'
+            : 'Good morning. What are you doing today?',
     }
   }
 
@@ -78,7 +84,9 @@ export class MockConversationProvider implements ConversationProvider {
         correction: {
           almost: trimmed || '(empty)',
           expected: unit.targetSentence,
-          why: `That’s the form for “${unit.targetGloss}.”`,
+          why: saidAltRegister(trimmed, unit)
+            ? 'Right words, but that’s the casual form. With a coworker, use the polite one.'
+            : `That’s the form for “${unit.targetGloss}.”`,
         },
         usedTarget: false,
       }

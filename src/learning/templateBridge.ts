@@ -67,6 +67,19 @@ export function saidTarget(
   return walk(0, 0)
 }
 
+/**
+ * True when the learner said this line at the other speech level (する for
+ * します, 해 for 해요, aku for saya). Right words, different register.
+ */
+export function saidAltRegister(
+  typed: string,
+  unit: Pick<PhraseUnit, 'targetSentence' | 'sentenceParts' | 'altRegister'>,
+): boolean {
+  const alt = unit.altRegister
+  if (!alt || saidTarget(typed, unit)) return false
+  return saidTarget(typed, alt)
+}
+
 /** Split a sentence into rebuildable chunks (spaces preferred; else whole string). */
 export function chunkSentence(sentence: string): string[] {
   const trimmed = sentence.trim()

@@ -17,6 +17,8 @@ export interface DbProfile {
   languageId: string
   scriptFamiliarity: string
   goalId: string
+  /** 'polite' | 'casual'. Missing on older rows: derived from the goal. */
+  register?: string
   journeyDay: number
   createdAt: string
   lastActiveAt: string

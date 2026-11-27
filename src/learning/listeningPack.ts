@@ -3,6 +3,7 @@ import { isHttpsUrl } from './mediaUrl'
 import { formatTranscriptForBrief, parseTranscript } from './transcript'
 import type { TutorBriefInput } from './tutorPack'
 import { extractJsonValue, languageLockLine } from './tutorPack'
+import { registerBriefLine } from '../data/register'
 
 export const MAX_POSTS_PER_STOP = 3
 
@@ -174,7 +175,7 @@ function snapshotLines(input: TutorBriefInput): string {
 Learner
 - Language: ${input.languageName} (${input.writingSystem})
 - Writing familiarity: ${input.scriptFamiliarity}
-- Goal: ${input.goalTitle}
+- Goal: ${input.goalTitle}${input.register ? `\n- ${registerBriefLine(input.register)}` : ''}
 
 Abilities
 ${abilityLines}

@@ -1,4 +1,5 @@
 import { acceptsImportedWord } from './readingAid'
+import { registerBriefLine, type Register } from '../data/register'
 
 export interface TutorPackRow {
   surface: string
@@ -271,6 +272,8 @@ export interface TutorBriefInput {
   writingSystem: string
   scriptFamiliarity: string
   goalTitle: string
+  /** Polite or casual — the brief asks the model to write at this level. */
+  register?: Register
   phraseReady: boolean
   scriptWarmupNeeded: boolean
   latinSounds: boolean
@@ -345,7 +348,7 @@ ${languageLockLine(input.languageName)}
 Learner
 - Language: ${input.languageName} (${input.writingSystem})
 - Writing familiarity: ${input.scriptFamiliarity}
-- Goal: ${input.goalTitle}
+- Goal: ${input.goalTitle}${input.register ? `\n- ${registerBriefLine(input.register)}` : ''}
 
 Abilities
 ${abilityLines}

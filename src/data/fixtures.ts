@@ -1,5 +1,6 @@
 import type { LanguageId, ScriptFamiliarity } from './languages'
 import { languageById } from './languages'
+import { applyRegister, type Register } from './register'
 
 export type PathNodeState = 'locked' | 'available' | 'active' | 'completed' | 'needs_retry'
 
@@ -100,6 +101,17 @@ export interface PhraseUnit {
   origin?: 'seed' | 'stash'
   /** Soft reviews woven into today's path (invisible SRS). */
   comebackItems?: ComebackItem[]
+  /** Speech level this line is in, when the lesson knows it. */
+  register?: Register
+  /** One line on how this language marks that level. */
+  registerNote?: string
+  /** Same move at the other speech level, when it is said differently. */
+  altRegister?: {
+    register: Register
+    targetSentence: string
+    sentenceParts?: RubySpan[]
+    note: string
+  }
 }
 
 export interface StashedPhrase {
@@ -384,8 +396,13 @@ export const CURRENT_UNIT = PHRASE_UNITS.ja!
 export const UNIT_ITEMS = CURRENT_UNIT.items
 export const BUILD_CHUNKS = CURRENT_UNIT.buildChunks
 
-export function getPhraseUnit(languageId: LanguageId): PhraseUnit | null {
-  return PHRASE_UNITS[languageId] ?? null
+/** The shipped first lesson, at the learner's speech level (polite by default). */
+export function getPhraseUnit(
+  languageId: LanguageId,
+  register: Register = 'polite',
+): PhraseUnit | null {
+  const unit = PHRASE_UNITS[languageId]
+  return unit ? applyRegister(unit, register) : null
 }
 
 export function hasPhraseUnit(languageId: LanguageId): boolean {

@@ -6,7 +6,14 @@ import { languageById } from '../data/languages'
 import { buildLineCheckBrief, missFacet, parseLineCheck } from '../learning/lineCheck'
 import { rememberSaidSentence } from '../learning/saidSentences'
 import { noteBossSkipped, noteSaid } from '../learning/sessionOutcome'
-import { saidTarget, samePhrase, sentencePlaceholder } from '../learning/templateBridge'
+import {
+  saidAltRegister,
+  saidTarget,
+  samePhrase,
+  sentencePlaceholder,
+} from '../learning/templateBridge'
+import { REGISTER_OPTIONS } from '../data/register'
+import { RegisterPicker } from '../components/RegisterPicker'
 import { speakText, ttsLangFor } from '../learning/tts'
 import { useAppState, useGuideName } from '../state/AppState'
 import {
@@ -334,7 +341,8 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
 
 function MeetIt({ onNext }: { onNext: () => void }) {
   const unit = useActiveUnit()
-  const { profile } = useAppState()
+  const { profile, setRegister } = useAppState()
+  const [styleOpen, setStyleOpen] = useState(false)
 
   return (
     <ActivityShell eyebrow="Meet It">
@@ -358,6 +366,31 @@ function MeetIt({ onNext }: { onNext: () => void }) {
         <Volume2 strokeWidth={2.25} />
         Hear it
       </button>
+      {unit.register && (
+        <div className="grid gap-2 rounded-2xl border-[2.5px] border-ink bg-paper/90 p-3">
+          <p className="m-0 text-sm font-bold">
+            <strong>{REGISTER_OPTIONS[unit.register].title} style.</strong>{' '}
+            {unit.registerNote}
+          </p>
+          {unit.altRegister && !styleOpen && (
+            <button
+              type="button"
+              className="min-h-11 w-fit rounded-full border-[2.5px] border-ink bg-grid px-3.5 font-extrabold"
+              onClick={() => setStyleOpen(true)}
+            >
+              How do I say it {unit.altRegister.register === 'casual' ? 'casually' : 'politely'}?
+            </button>
+          )}
+          {styleOpen && (
+            <RegisterPicker
+              compact
+              languageId={profile.languageId}
+              value={unit.register}
+              onChange={(next) => void setRegister(next)}
+            />
+          )}
+        </div>
+      )}
       <PrimaryCta onClick={onNext}>Got it — Spot It next</PrimaryCta>
     </ActivityShell>
   )
@@ -727,9 +760,10 @@ function BuildIt({ onNext }: { onNext: () => void }) {
 
 function SayIt({ onNext }: { onNext: () => void }) {
   const unit = useActiveUnit()
-  const { logAttempt, profile } = useAppState()
+  const { logAttempt, profile, setRegister } = useAppState()
   const itemKey = useItemKey()
   const focusId = unit.items[0]?.id
+  const [altSaid, setAltSaid] = useState(false)
 
   const [value, setValue] = useState('')
   const [failed, setFailed] = useState(false)
@@ -771,6 +805,7 @@ function SayIt({ onNext }: { onNext: () => void }) {
           onChange={(e) => {
             setValue(e.target.value)
             setFailed(false)
+            setAltSaid(false)
           }}
           placeholder={sentencePlaceholder(unit.targetSentence)}
         />
@@ -781,8 +816,42 @@ function SayIt({ onNext }: { onNext: () => void }) {
         onHeard={(text) => {
           setValue(text)
           setFailed(false)
+          setAltSaid(false)
         }}
       />
+      {altSaid && !ok && unit.altRegister && unit.register && (
+        <div className="grid gap-2 rounded-2xl border-[2.5px] border-ink bg-mint/40 p-3">
+          <p className="m-0 font-bold">
+            Right words — that&apos;s the{' '}
+            {REGISTER_OPTIONS[unit.altRegister.register].title.toLowerCase()} way.{' '}
+            {unit.altRegister.note} This lesson practices the{' '}
+            {REGISTER_OPTIONS[unit.register].title.toLowerCase()} one.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-full border-[2.5px] border-ink bg-paper px-3.5 font-extrabold"
+              onClick={() => {
+                setAltSaid(false)
+                setValue('')
+              }}
+            >
+              Try the {REGISTER_OPTIONS[unit.register].title.toLowerCase()} one
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border-[2.5px] border-ink bg-grid px-3.5 font-extrabold"
+              onClick={() => {
+                const next = unit.altRegister!.register
+                setAltSaid(false)
+                void setRegister(next)
+              }}
+            >
+              Switch to {REGISTER_OPTIONS[unit.altRegister.register].title.toLowerCase()}
+            </button>
+          </div>
+        </div>
+      )}
       {failed && !ok && (
         <div className="grid gap-2">
           <p className="font-bold">Check this line in your chat. The hint will not pass this step.</p>
@@ -837,6 +906,9 @@ function SayIt({ onNext }: { onNext: () => void }) {
             await rememberSaidSentence(profile.languageId, unit.targetSentence)
             await noteSaid(unit.id, unit.targetSentence)
             onNext()
+          } else if (saidAltRegister(value, unit)) {
+            // Not a miss: the learner chooses which style to keep.
+            setAltSaid(true)
           } else {
             setFailed(true)
             log('fail')

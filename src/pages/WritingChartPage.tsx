@@ -21,7 +21,8 @@ import {
 import { languageById } from '../data/languages'
 import { speakText, ttsLangFor } from '../learning/tts'
 import { useAppState } from '../state/AppState'
-import { WriteCanvas } from '../components/WriteCanvas'
+import { WritePad } from '../components/StrokeQuiz'
+import { hasStrokeCheck } from '../learning/strokeData'
 
 /** Tapping a mark plays it and opens it on the tracing pad. */
 const PickMark = createContext<(glyph: string) => void>(() => {})
@@ -97,7 +98,9 @@ export function WritingChartPage() {
             <div className="sticky top-0 z-20 grid gap-2 rounded-[22px] border-[3px] border-ink bg-paper/95 p-3 shadow-chunky">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-extrabold">
-                  Trace {tracing}. Tracing is practice. It is not checked.
+                  {hasStrokeCheck(tracing, profile.languageId)
+                    ? `Write ${tracing}. Each stroke is checked.`
+                    : `Trace ${tracing}. Tracing is practice. It is not checked.`}
                 </p>
                 <button
                   type="button"
@@ -107,12 +110,12 @@ export function WritingChartPage() {
                   Close
                 </button>
               </div>
-              <WriteCanvas key={tracing} ghost={tracing} ghostOpacity={0.28} />
+              <WritePad key={tracing} glyph={tracing} languageId={profile.languageId} />
             </div>
           ) : (
             traceable &&
             hasWritingChart(profile.languageId) && (
-              <p className="font-bold text-ink-soft">Tap a mark to hear it and trace it.</p>
+              <p className="font-bold text-ink-soft">Tap a mark to hear it and write it.</p>
             )
           )}
           {!hasWritingChart(profile.languageId) && (

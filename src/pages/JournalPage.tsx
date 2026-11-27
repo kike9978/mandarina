@@ -30,7 +30,7 @@ export function JournalPage() {
   const { profile, stash } = useAppState()
   const guideName = useGuideName()
   const lang = languageById(profile.languageId)
-  const unit = getPhraseUnit(profile.languageId)
+  const unit = getPhraseUnit(profile.languageId, profile.register)
   const goalTitle = GOALS.find((goal) => goal.id === profile.goalId)?.title ?? 'Talk about daily life'
   const [said, setSaid] = useState<string[] | null>(null)
   const [entries, setEntries] = useState<JournalEntry[]>([])

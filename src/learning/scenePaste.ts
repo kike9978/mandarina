@@ -1,17 +1,24 @@
 import { samePhrase } from './templateBridge'
 import { languageLockLine } from './tutorPack'
+import type { Register } from '../data/register'
 
 export function buildSceneBrief(input: {
   languageName: string
   sentence: string
   gloss: string
+  register?: Register
 }): string {
+  const who = !input.register
+    ? ''
+    : input.register === 'casual'
+      ? '\n- The other speaker is a close friend. Keep the opener casual.'
+      : '\n- The other speaker is a coworker they don’t know well. Keep the opener polite.'
   return `You are a language coach. Reply with ONLY JSON (no intro). I will paste it back into Mandarina.
 ${languageLockLine(input.languageName)}
 
 Write a scene for this line. The opener is a question the sentence answers. Do not put the sentence in the opener.
 - Sentence: ${input.sentence}
-- Gloss: ${input.gloss}
+- Gloss: ${input.gloss}${who}
 
 {"opener":"...","followUps":["...","..."]}`
 }
