@@ -24,6 +24,7 @@ import {
 import { useAppState } from '../state/AppState'
 import { PrimaryCta } from '../components/ui'
 import { RubyText, SessionChrome } from '../components/SessionBits'
+import { WriteCanvas } from '../components/WriteCanvas'
 
 export function ScriptSetPage() {
   const navigate = useNavigate()
@@ -121,6 +122,8 @@ export function ScriptSetPage() {
   )
   const seeing = seeIndex < seeMarks.length
   const seeMark = seeMarks[seeIndex]
+  // Latin-letter languages already write these letters; tracing is for new scripts.
+  const traceable = languageById(profile.languageId).orthographyMode !== 'latin-sounds'
 
   const finish = async (missed: boolean) => {
     if (!review && setId && !missed) {
@@ -240,6 +243,15 @@ export function ScriptSetPage() {
           >
             Hear it
           </button>
+          {traceable && (
+            <div className="grid gap-2">
+              <p className="font-bold">
+                Trace it with your finger. Tracing is practice. It is not checked.
+              </p>
+              {/* Keyed per mark so each one starts on a clean sheet. */}
+              <WriteCanvas key={seeMark.glyph} ghost={seeMark.glyph} ghostOpacity={0.28} />
+            </div>
+          )}
           <PrimaryCta onClick={() => setSeeIndex(seeIndex + 1)}>
             {last ? 'Check these marks' : 'Next mark'}
           </PrimaryCta>

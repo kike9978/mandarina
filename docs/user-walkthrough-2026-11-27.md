@@ -14,7 +14,7 @@ Caveat: the headless browser had no CJK fonts installed, so kana showed as boxes
 > - **P8:** `/script` and `/script-clear` redirect to the set flow. Practice and Journey point there too, and Journey's writing track shows the real rows.
 > - **P9:** Progress counts finished lessons. It ticks only the writing rows you actually cleared and shows marks you can read from those rows. "You can now…" appears only when there's something under it.
 >
-> Tracing (the drawing step) only lived in the old flow, so it can't be reached for now. `ScriptSessionPage.tsx` and `WriteCanvas.tsx` are still in the repo, ready to bring tracing into the set flow.
+> **Tracing is back.** Each See card has a tracing pad with a faint guide of the character, and tapping any character on the writing chart opens one too. Tracing is labelled as practice and never counts as a check. The old flow's pages are removed.
 
 ---
 
