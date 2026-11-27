@@ -1,5 +1,5 @@
 import type { PhraseUnit } from '../data/fixtures'
-import { samePhrase } from './templateBridge'
+import { saidTarget } from './templateBridge'
 
 export interface ConversationBrief {
   title: string
@@ -28,7 +28,7 @@ export interface ConversationProvider {
 }
 
 function usedTarget(unit: PhraseUnit, learnerText: string): boolean {
-  return samePhrase(learnerText, unit.targetSentence)
+  return saidTarget(learnerText, unit)
 }
 
 /** Canned roleplay — no network. Reuses the unit sentence. */

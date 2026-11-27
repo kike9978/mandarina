@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { type PhraseUnit } from '../data/fixtures'
 import { languageById } from '../data/languages'
 import { buildLineCheckBrief, missFacet, parseLineCheck } from '../learning/lineCheck'
-import { samePhrase, sentencePlaceholder } from '../learning/templateBridge'
+import { saidTarget, samePhrase, sentencePlaceholder } from '../learning/templateBridge'
 import { speakText, ttsLangFor } from '../learning/tts'
 import { useAppState, useGuideName } from '../state/AppState'
 import {
@@ -735,7 +735,7 @@ function SayIt({ onNext }: { onNext: () => void }) {
   const [checkPaste, setCheckPaste] = useState('')
   const [checkHint, setCheckHint] = useState<string | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
-  const ok = samePhrase(value, unit.targetSentence)
+  const ok = saidTarget(value, unit)
   const lineBrief = buildLineCheckBrief({
     languageName: languageById(profile.languageId).name,
     typed: value,

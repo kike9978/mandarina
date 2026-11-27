@@ -47,6 +47,42 @@ describe('writing sets', () => {
     expect(built.choices.join(' ')).not.toContain(mark.glyph)
   })
 
+  it('does not park the answer in one slot across a row', () => {
+    for (const set of writingSetsFor('ja').slice(0, 2)) {
+      const slots = new Set<number>()
+      for (let round = 0; round < 20; round += 1) {
+        for (const mark of set.marks) {
+          const built = checkOptions(mark, set.marks)
+          expect(built.choices).toHaveLength(3)
+          expect(new Set(built.choices).size).toBe(3)
+          slots.add(built.choices.indexOf(mark.reading))
+        }
+      }
+      expect([...slots].sort()).toEqual([0, 1, 2])
+    }
+  })
+
+  it('draws lures from the whole row, not only its first marks', () => {
+    const set = writingSetsFor('ja')[0]
+    const mark = set.marks[4]
+    const lures = new Set<string>()
+    for (let round = 0; round < 40; round += 1) {
+      for (const choice of checkOptions(mark, set.marks).choices) {
+        if (choice !== mark.reading) lures.add(choice)
+      }
+    }
+    expect(lures.size).toBeGreaterThan(2)
+  })
+
+  it('places the answer by the given random source', () => {
+    const set = writingSetsFor('ja')[0]
+    const first = checkOptions(set.marks[0], set.marks, 'early', () => 0)
+    const last = checkOptions(set.marks[0], set.marks, 'early', () => 0.99)
+    expect(first.choices.indexOf(set.marks[0].reading)).not.toBe(
+      last.choices.indexOf(set.marks[0].reading),
+    )
+  })
+
   it('hides the reading on a later mark and asks for the glyph', () => {
     const sets = writingSetsFor('ja')
     const mark = sets[2].marks[0]

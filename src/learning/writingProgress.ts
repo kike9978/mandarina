@@ -180,10 +180,13 @@ export function hideArabicVowels(text: string, retrieved: ReadonlySet<string>): 
   return out
 }
 
-function shuffle(answer: string, choices: string[]): string[] {
-  const next = [...choices]
+type Rng = () => number
+
+/** Fisher–Yates. The answer must not sit in a slot the learner can learn. */
+function shuffle<T>(items: T[], rng: Rng): T[] {
+  const next = [...items]
   for (let i = next.length - 1; i > 0; i -= 1) {
-    const j = (answer.length + i) % (i + 1)
+    const j = Math.floor(rng() * (i + 1))
     const swap = next[i]
     next[i] = next[j]
     next[j] = swap
@@ -191,10 +194,27 @@ function shuffle(answer: string, choices: string[]): string[] {
   return next
 }
 
+/** A shuffled copy, so a check order can't be learned from the chart order. */
+export function shuffled<T>(items: T[], rng: Rng = Math.random): T[] {
+  return shuffle(items, rng)
+}
+
+/**
+ * The answer plus two lures, in a random order. `keep` lures always stay
+ * (the isolated Arabic letter); the rest are drawn at random.
+ */
+function withLures(answer: string, lures: string[], rng: Rng, keep: string[] = []): string[] {
+  const kept = [...new Set(keep)].filter((lure) => lure !== answer).slice(0, 2)
+  const rest = [...new Set(lures)].filter((lure) => lure !== answer && !kept.includes(lure))
+  const picked = [...kept, ...shuffle(rest, rng)].slice(0, 2)
+  return shuffle([answer, ...picked], rng)
+}
+
 export function checkOptions(
   mark: WritingMark,
   pool: WritingMark[],
   stage: CheckStage = 'early',
+  rng: Rng = Math.random,
 ): { prompt: 'reading' | 'heard' | 'mark' | 'shape'; cue: string; choices: string[] } {
   if (mark.word) {
     const lures = (mark.lures ?? pool.map((item) => item.glyph)).filter(
@@ -203,7 +223,7 @@ export function checkOptions(
     return {
       prompt: 'shape',
       cue: mark.word,
-      choices: shuffle(mark.glyph, [mark.glyph, ...new Set(lures)].slice(0, 3)),
+      choices: withLures(mark.glyph, lures, rng, mark.lures?.slice(0, 1)),
     }
   }
   const sameScript = mark.glyph === mark.reading
@@ -212,7 +232,7 @@ export function checkOptions(
   const lures = pool
     .map((item) => (later || sameScript ? item.glyph : item.reading))
     .filter((value) => value && value !== answer)
-  const choices = shuffle(answer, [answer, ...new Set(lures)].slice(0, 3))
+  const choices = withLures(answer, lures, rng)
   if (sameScript) return { prompt: 'heard', cue: mark.glyph, choices }
   if (later) return { prompt: 'mark', cue: mark.reading, choices }
   return { prompt: 'reading', cue: mark.glyph, choices }

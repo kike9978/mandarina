@@ -27,6 +27,46 @@ export function samePhrase(a: string, b: string): boolean {
   return left.length > 0 && left === n(b)
 }
 
+const normPhrase = (s: string) =>
+  s.normalize('NFC').toLowerCase().replace(/[\s、。．.!?？！,，]+/g, '')
+
+/** Pinyin tone marks off, so "wo jintian shangban" counts as the reading too. */
+const stripTones = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
+
+/**
+ * Say It / scene check. The written sentence always passes. When the unit has
+ * readings (furigana, pinyin), each piece may also be typed as its reading, so a
+ * beginner can answer in kana — or mix kana and kanji the way an IME leaves it.
+ */
+export function saidTarget(
+  typed: string,
+  unit: Pick<PhraseUnit, 'targetSentence' | 'sentenceParts'>,
+): boolean {
+  if (samePhrase(typed, unit.targetSentence)) return true
+  const parts = unit.sentenceParts
+    ?.map((part) => {
+      const forms = new Set([normPhrase(part.text)])
+      if (part.reading) {
+        forms.add(normPhrase(part.reading))
+        forms.add(stripTones(normPhrase(part.reading)))
+      }
+      return [...forms].filter(Boolean)
+    })
+    .filter((forms) => forms.length)
+  if (!parts?.length || !parts.some((forms) => forms.length > 1)) return false
+  const input = normPhrase(typed)
+  if (!input) return false
+  // Each piece in order, as written or as read. A wrong tone matches neither form.
+  const walk = (at: number, part: number): boolean => {
+    if (part === parts.length) return at === input.length
+    return parts[part].some(
+      (form) => input.startsWith(form, at) && walk(at + form.length, part + 1),
+    )
+  }
+  return walk(0, 0)
+}
+
 /** Split a sentence into rebuildable chunks (spaces preferred; else whole string). */
 export function chunkSentence(sentence: string): string[] {
   const trimmed = sentence.trim()

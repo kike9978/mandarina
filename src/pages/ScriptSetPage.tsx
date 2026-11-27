@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { writingSetsFor, type WritingMark } from '../data/writingCharts'
 import { getPhraseUnit, hasPhraseUnit } from '../data/fixtures'
@@ -18,6 +18,7 @@ import {
   rateWritingMark,
   retrievedGlyphs,
   saveClearedSet,
+  shuffled,
   type CheckStage,
 } from '../learning/writingProgress'
 import { useAppState } from '../state/AppState'
@@ -33,6 +34,9 @@ export function ScriptSetPage() {
   const [sets, setSets] = useState(() => writingSetsFor(profile.languageId))
   const [ready, setReady] = useState(false)
   const [marks, setMarks] = useState<WritingMark[]>([])
+  /** New marks in chart order, shown one by one before any check. */
+  const [seeMarks, setSeeMarks] = useState<WritingMark[]>([])
+  const [seeIndex, setSeeIndex] = useState(0)
   const [index, setIndex] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
   const [revealed, setRevealed] = useState(false)
@@ -89,7 +93,8 @@ export function ScriptSetPage() {
         setTitle('A few marks are ready')
         setSetId(null)
       } else if (next) {
-        setMarks(next.set.marks)
+        setSeeMarks(next.set.marks)
+        setMarks(shuffled(next.set.marks))
         setTitle(next.set.title)
         setSetId(next.set.id)
         setLockedTitle(locked[0]?.title ?? null)
@@ -102,13 +107,20 @@ export function ScriptSetPage() {
   }, [profile.languageId, profile.scriptFamiliarity])
 
   const mark = marks[index]
-  const built = mark
-    ? checkOptions(
-        mark,
-        marks.length > 1 ? marks : sets.flatMap((set) => set.marks),
-        stage,
-      )
-    : null
+  // Built once per mark: a re-render must not move the answer under the learner's finger.
+  const built = useMemo(
+    () =>
+      mark
+        ? checkOptions(
+            mark,
+            marks.length > 1 ? marks : sets.flatMap((set) => set.marks),
+            stage,
+          )
+        : null,
+    [mark, marks, sets, stage],
+  )
+  const seeing = seeIndex < seeMarks.length
+  const seeMark = seeMarks[seeIndex]
 
   const finish = async (missed: boolean) => {
     if (!review && setId && !missed) {
@@ -192,6 +204,50 @@ export function ScriptSetPage() {
     )
   }
 
+  if (seeing && seeMark) {
+    const last = seeIndex + 1 >= seeMarks.length
+    return (
+      <div className="atmosphere-grid flex min-h-full flex-1 flex-col">
+        <SessionChrome
+          stepLabel={`See · ${title}`}
+          stepNumber={seeIndex + 1}
+          stepTotal={seeMarks.length}
+          onBack={() => navigate('/')}
+        />
+        <div className="page-pad grid gap-4">
+          <p className="text-sm font-extrabold text-ink-soft">
+            {languageById(profile.languageId).scriptTrackTitle} · new mark, no check yet
+          </p>
+          <p
+            className="text-center text-6xl font-extrabold"
+            dir={profile.languageId === 'ar' ? 'rtl' : undefined}
+            lang={profile.languageId === 'ar' ? 'ar' : undefined}
+          >
+            {seeMark.glyph}
+          </p>
+          {seeMark.word && (
+            <p className="text-center text-3xl font-extrabold" dir="rtl" lang="ar">
+              in {seeMark.word}
+            </p>
+          )}
+          {seeMark.reading !== seeMark.glyph && (
+            <p className="text-center text-2xl font-extrabold">Says “{seeMark.reading}”</p>
+          )}
+          <button
+            type="button"
+            className="min-h-14 rounded-2xl border-[3px] border-ink bg-paper font-extrabold shadow-chunky"
+            onClick={() => speakText(seeMark.glyph, ttsLangFor(profile.languageId))}
+          >
+            Hear it
+          </button>
+          <PrimaryCta onClick={() => setSeeIndex(seeIndex + 1)}>
+            {last ? 'Check these marks' : 'Next mark'}
+          </PrimaryCta>
+        </div>
+      </div>
+    )
+  }
+
   if (!mark || !built) return null
   const answer = built.prompt === 'reading' ? mark.reading : mark.glyph
 
@@ -264,7 +320,7 @@ export function ScriptSetPage() {
           ))}
         </div>
         {picked && (
-          <p className="font-bold">{picked === answer ? 'That one.' : 'Not that one. This row stays.'}</p>
+          <p className="font-bold">{picked === answer ? 'That one.' : `Not that one. It is ${answer}. This row stays.`}</p>
         )}
         {revealed && <p className="font-bold">The answer was {answer}. This row stays.</p>}
         <button
