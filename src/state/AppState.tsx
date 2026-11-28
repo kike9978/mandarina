@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -58,6 +59,7 @@ import {
   builtInLessons,
   clearJourneyUnit,
   loadLessonPath,
+  offRegisterSkip,
   openJourneyUnit,
   registerLessonItems,
   toPhraseUnit,
@@ -361,11 +363,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [lastActiveAt, setLastActiveAt] = useState<string | null>(null)
   const [languagesOnDevice, setLanguagesOnDevice] = useState<LanguageId[]>([])
 
+  // Read by due counts without re-creating them on every style switch.
+  const registerRef = useRef<Register>(defaultProfile.register)
   const refreshDueCounts = useCallback(async (languageId: string) => {
+    const skip = offRegisterSkip(languageId as LanguageId, registerRef.current)
     const [due, writing, words] = await Promise.all([
-      countDueFacets(languageId),
+      countDueFacets(languageId, new Date(), skip),
       countDueWritingFacets(languageId),
-      countDueWords(languageId),
+      countDueWords(languageId, new Date(), skip),
     ])
     setDueCount(due)
     setWritingDueCount(writing)
@@ -422,6 +427,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         }
         if (!cancelled) {
           setProfile(p)
+          registerRef.current = p.register
           setOnboarded(true)
           setLastActiveAt(existing.lastActiveAt ?? null)
           setAbilities(
@@ -531,6 +537,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
       const now = new Date().toISOString()
       setProfile(full)
+      registerRef.current = full.register
       setAbilities(
         await loadAbilitiesForProfile(full.languageId, full.scriptFamiliarity),
       )
@@ -582,7 +589,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
 
     void clearOutcome()
-    const dueRows = await listDueFacets(profile.languageId, COMEBACK_CAP)
+    const dueRows = await listDueFacets(profile.languageId, COMEBACK_CAP, new Date(), {
+      skip: offRegisterSkip(profile.languageId, profile.register),
+    })
     const plan = decideDailyPlan({
       needsScriptFirst: false,
       phraseReady: true,
@@ -640,6 +649,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setSessionStarted(true)
     setSessionCleared(false)
     const rows = await listDueFacets(profile.languageId, REVIEW_ROUND, new Date(), {
+      skip: offRegisterSkip(profile.languageId, profile.register),
       wordsOnly: true,
       mostOverdueFirst: true,
     })
@@ -1047,9 +1057,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     async (register: Register) => {
       if (register === profile.register) return
       setProfile((prev) => ({ ...prev, register }))
+      registerRef.current = register
       await db.profiles.update('local', { register })
+      await refreshDueCounts(profile.languageId)
       // Built-in lessons swap to the new level in place; pasted lessons keep theirs.
       if (!activeUnit) return
+      const skip = offRegisterSkip(profile.languageId, register)
+      const comebacks = activeUnit.comebackItems?.filter((item) => !skip(item.surface))
       const shipped = getPhraseUnit(profile.languageId, register)
       const lesson =
         shipped && activeUnit.id === shipped.id
@@ -1066,8 +1080,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           true,
         )
       }
-      if (!next) return
-      const swapped: PhraseUnit = { ...next, comebackItems: activeUnit.comebackItems }
+      // Reviews and other sessions keep their unit but drop off-style words.
+      if (!next && comebacks?.length === activeUnit.comebackItems?.length) return
+      const swapped: PhraseUnit = { ...(next ?? activeUnit), comebackItems: comebacks }
       setActiveUnit(swapped)
       const snapRow = await db.settings.get(SESSION_SNAP_KEY)
       if (!snapRow?.value) return
@@ -1081,8 +1096,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         /* a broken snap is replaced on the next session */
       }
     },
-    [activeUnit, profile.languageId, profile.register],
+    [activeUnit, profile.languageId, profile.register, refreshDueCounts],
   )
+
+  useEffect(() => {
+    registerRef.current = profile.register
+  }, [profile.register])
 
   const rewindScriptToSee = useCallback(() => {
     setCurrentScriptActivity('see')

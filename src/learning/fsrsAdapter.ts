@@ -83,14 +83,19 @@ export async function rateFacet(
 export async function countDueFacets(
   languageId: string,
   now = new Date(),
+  skip?: (surface: string) => boolean,
 ): Promise<number> {
-  const dues = await listDueFacets(languageId, Infinity, now)
+  const dues = await listDueFacets(languageId, Infinity, now, { skip })
   return dues.length
 }
 
 /** Words (not writing marks) due for review, one per word. */
-export async function countDueWords(languageId: string, now = new Date()): Promise<number> {
-  return (await listDueFacets(languageId, Infinity, now, { wordsOnly: true })).length
+export async function countDueWords(
+  languageId: string,
+  now = new Date(),
+  skip?: (surface: string) => boolean,
+): Promise<number> {
+  return (await listDueFacets(languageId, Infinity, now, { wordsOnly: true, skip })).length
 }
 
 /** Writing facets that have been practiced and are due again. */
@@ -148,7 +153,12 @@ export async function listDueFacets(
   languageId: string,
   limit = 3,
   now = new Date(),
-  opts: { wordsOnly?: boolean; mostOverdueFirst?: boolean } = {},
+  opts: {
+    wordsOnly?: boolean
+    mostOverdueFirst?: boolean
+    /** Leave out words the learner isn't practicing (the other speech level). */
+    skip?: (surface: string) => boolean
+  } = {},
 ): Promise<DueFacetRow[]> {
   const cards = await db.fsrsCards
     .where('due')
@@ -164,7 +174,9 @@ export async function listDueFacets(
       try {
         const card = parseCard(c.fsrsState)
         if ((card.reps ?? 0) <= 0) return null
-        if (!byId.has(c.itemId)) return null
+        const item = byId.get(c.itemId)
+        if (!item) return null
+        if (opts.skip?.(item.surface)) return null
         if (opts.wordsOnly && isWritingMarkItem(c.itemId)) return null
         return { row: c, card }
       } catch {
@@ -247,4 +259,32 @@ export async function debugForceDue(
     if (touched >= limit) break
   }
   return touched
+}
+
+/**
+ * When each practiced word next comes due, soonest first — one time per word.
+ * Lets reminders and the app badge count due words without the app open.
+ */
+export async function listWordDueTimes(
+  languageId: string,
+  skip?: (surface: string) => boolean,
+  cap = 500,
+): Promise<string[]> {
+  const items = await db.items.where('languageId').equals(languageId).toArray()
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const cards = await db.fsrsCards.where('itemId').anyOf([...byId.keys()]).toArray()
+  const soonest = new Map<string, string>()
+  for (const c of cards) {
+    if (isWritingMarkItem(c.itemId)) continue
+    const item = byId.get(c.itemId)
+    if (!item || skip?.(item.surface)) continue
+    try {
+      if ((parseCard(c.fsrsState).reps ?? 0) <= 0) continue
+    } catch {
+      continue
+    }
+    const prev = soonest.get(c.itemId)
+    if (!prev || c.due < prev) soonest.set(c.itemId, c.due)
+  }
+  return [...soonest.values()].sort().slice(0, cap)
 }

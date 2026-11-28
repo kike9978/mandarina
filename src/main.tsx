@@ -5,6 +5,8 @@ import './index.css'
 import App from './App.tsx'
 import { AppStateProvider } from './state/AppState'
 import { DebugDrawer } from './components/DebugDrawer'
+import { ReviewReminders } from './components/ReviewReminders'
+import { UpdateBanner } from './components/UpdateBanner'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -12,6 +14,8 @@ createRoot(document.getElementById('root')!).render(
       <AppStateProvider>
         <App />
         <DebugDrawer />
+        <ReviewReminders />
+        <UpdateBanner />
       </AppStateProvider>
     </BrowserRouter>
   </StrictMode>,

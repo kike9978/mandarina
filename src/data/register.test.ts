@@ -150,3 +150,40 @@ describe('later built-in lessons', () => {
     expect(unit.altRegister).toBeUndefined()
   })
 })
+
+describe('reviews follow the speech level', () => {
+  it('a casual Indonesian learner is not asked for saya', async () => {
+    const { offRegisterSkip, offRegisterWords } = await import('../learning/journeyPack')
+    const skip = offRegisterSkip('id', 'casual')
+    expect(skip('saya')).toBe(true)
+    expect(skip('Saya')).toBe(true)
+    expect(skip('aku')).toBe(false)
+    // Words both levels share stay in reviews.
+    expect(skip('kerja')).toBe(false)
+    expect(skip('mahasiswa')).toBe(false)
+    expect(offRegisterWords('id', 'polite').has('aku')).toBe(true)
+  })
+
+  it('Japanese casual skips the polite endings only', async () => {
+    const { offRegisterSkip } = await import('../learning/journeyPack')
+    const skip = offRegisterSkip('ja', 'casual')
+    expect(skip('します')).toBe(true)
+    expect(skip('です')).toBe(true)
+    expect(skip('仕事')).toBe(false)
+  })
+
+  it('languages with one line at both levels skip nothing', async () => {
+    const { offRegisterWords } = await import('../learning/journeyPack')
+    expect(offRegisterWords('zh', 'casual').size).toBe(0)
+  })
+
+  it('a casual partner word gets its own id', async () => {
+    const { builtInLessons, toPhraseUnit } = await import('../learning/journeyPack')
+    const polite = toPhraseUnit(builtInLessons('id', 'polite')[0], 'id', 'polite')
+    const casual = toPhraseUnit(builtInLessons('id', 'casual')[0], 'id', 'casual')
+    const partner = (u: typeof polite, word: string) =>
+      u.items.find((i) => i.surface === word)?.id
+    expect(partner(casual, 'Aku')).toMatch(/-partner-casual$/)
+    expect(partner(polite, 'Saya')).toMatch(/-partner$/)
+  })
+})

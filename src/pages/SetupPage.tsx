@@ -16,6 +16,13 @@ import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { RegisterPicker } from '../components/RegisterPicker'
 import { RubyText } from '../components/SessionBits'
 import { speakText, ttsLangFor } from '../learning/tts'
+import {
+  disableReminders,
+  enableReminders,
+  needsInstallFirst,
+  remindersSupported,
+  useRemindersOn,
+} from '../learning/reminders'
 
 const card =
   'grid min-h-11 gap-0.5 rounded-2xl border-[3px] border-ink bg-paper/95 px-3.5 py-3 text-left shadow-chunky-sm'
@@ -64,9 +71,59 @@ function Choice<T extends string>({ value, options, onChange, label }: {
   )
 }
 
+type ReminderChoice = 'on' | 'off'
+const REMINDER_OPTIONS: Record<ReminderChoice, { title: string; blurb: string }> = {
+  on: { title: 'Remind me', blurb: 'A nudge when words are due, and a count on the app icon.' },
+  off: { title: 'No reminders', blurb: 'I’ll check in on my own.' },
+}
+
+function ReminderSection() {
+  const on = useRemindersOn()
+  const [note, setNote] = useState<string | null>(null)
+  const supported = remindersSupported()
+  const installFirst = needsInstallFirst()
+
+  const choose = async (next: ReminderChoice) => {
+    setNote(null)
+    if (next === 'off') return disableReminders()
+    const result = await enableReminders()
+    if (result === 'denied') {
+      setNote('Notifications are blocked. Allow them for Mandarina in your phone or browser settings, then try again.')
+    } else if (result === 'unsupported') {
+      setNote('This browser can’t show notifications.')
+    }
+  }
+
+  return (
+    <Section
+      id="setup-reminders"
+      title="Review reminders"
+      note="At most one a day. Works best with Mandarina added to your home screen."
+    >
+      {installFirst ? (
+        <p className={hint}>
+          On iPhone and iPad, add Mandarina to your home screen first (Share → Add to Home
+          Screen), then open it from there to turn reminders on.
+        </p>
+      ) : !supported ? (
+        <p className={hint}>This browser can’t show notifications.</p>
+      ) : (
+        <Choice<ReminderChoice>
+          label="Review reminders"
+          value={on ? 'on' : 'off'}
+          options={REMINDER_OPTIONS}
+          onChange={(next) => void choose(next)}
+        />
+      )}
+      {note && <p className={hint} role="status">{note}</p>}
+    </Section>
+  )
+}
+
 /**
- * Your setup: name, goal, writing level, speaking style, speech speed and
- * reading help. Everything saves on tap. Language lives in the header switcher.
+ * Your setup: name, goal, writing level, speaking style, speech speed,
+ * reading help and review reminders. Everything saves on tap. Language
+ * lives in the header switcher.
  */
 export function SetupPage() {
   const {
@@ -204,6 +261,8 @@ export function SetupPage() {
             </p>
           </Section>
         )}
+
+        <ReminderSection />
 
         <PrimaryCta onClick={() => navigate('/')}>Done</PrimaryCta>
       </div>

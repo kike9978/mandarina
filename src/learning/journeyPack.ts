@@ -1,4 +1,4 @@
-import type { PhraseUnit, RubySpan, SpotChunk, UnitItem } from '../data/fixtures'
+import { getPhraseUnit, type PhraseUnit, type RubySpan, type SpotChunk, type UnitItem } from '../data/fixtures'
 import { BUILT_IN_LESSONS } from '../data/lessonPath'
 import { languageById, type LanguageId } from '../data/languages'
 import { lessonRegisterNote, otherRegister, type Register } from '../data/register'
@@ -373,7 +373,14 @@ export function toPhraseUnit(
   const partner = unit.partner
   const key = lessonKey(unit.id)
   const askId = `${key}-ask`
-  const partnerId = `${key}-partner`
+  // A casual partner word (Aku, だよ) gets its own id, so it never overwrites
+  // the polite one (Saya, です) in the word list or its review cards.
+  const casualPartner =
+    register === 'casual' &&
+    BUILT_IN_LESSONS[languageId]?.some(
+      (row) => unitId(row.sentence) === unit.id && row.casual?.partner,
+    )
+  const partnerId = casualPartner ? `${key}-partner-casual` : `${key}-partner`
   // The lure is a distractor, not a word to learn: the -ctx suffix keeps it out of reviews.
   const lureId = `${key}-lure-ctx`
   const spot: SpotChunk[] = unit.chunks.map((text, index) => {
@@ -498,6 +505,35 @@ export async function clearJourneyUnit(
 
 function wordKey(surface: string): string {
   return surface.trim().replace(/[\s。．.!?？！,，、]+$/g, '').replace(/\s+/g, ' ').toLowerCase()
+}
+
+function registerWords(languageId: LanguageId, register: Register): Set<string> {
+  const words = new Set<string>()
+  for (const item of getPhraseUnit(languageId, register)?.items ?? []) words.add(wordKey(item.surface))
+  for (const lesson of builtInLessons(languageId, register)) {
+    words.add(wordKey(lesson.ask))
+    if (lesson.partner) words.add(wordKey(lesson.partner.surface))
+  }
+  return words
+}
+
+/**
+ * Words only the other speech level uses (saya for a casual learner, aku for a
+ * polite one). Reviews skip these, so switching style stops asking for them.
+ */
+export function offRegisterWords(languageId: LanguageId, register: Register): Set<string> {
+  const mine = registerWords(languageId, register)
+  const theirs = registerWords(languageId, otherRegister(register))
+  return new Set([...theirs].filter((word) => !mine.has(word)))
+}
+
+/** True when a review surface belongs only to the other speech level. */
+export function offRegisterSkip(
+  languageId: LanguageId,
+  register: Register,
+): (surface: string) => boolean {
+  const off = offRegisterWords(languageId, register)
+  return (surface) => off.has(wordKey(surface))
 }
 
 export interface LessonItemPlan {
