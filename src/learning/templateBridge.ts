@@ -1,5 +1,6 @@
 import type { LanguageId } from '../data/languages'
 import type { PhraseUnit, StashedPhrase, UnitItem } from '../data/fixtures'
+import { toHiragana } from './kana'
 
 const GLOSS_DECOYS = [
   'tomorrow',
@@ -55,20 +56,45 @@ export function saidTarget(
   typed: string,
   unit: Pick<PhraseUnit, 'targetSentence' | 'sentenceParts'>,
 ): boolean {
-  if (samePhrase(typed, unit.targetSentence)) return true
+  return matchesTarget(typed, unit, (s) => s)
+}
+
+/**
+ * Same sounds, written a little off: hiragana for a katakana word (こーひー),
+ * or a particle spelled the way it sounds (わ for は, え for へ, お for を).
+ * Worth a nudge that shows the spelling, not a miss.
+ */
+export function soundsOnlyMiss(
+  typed: string,
+  unit: Pick<PhraseUnit, 'targetSentence' | 'sentenceParts'>,
+): boolean {
+  if (saidTarget(typed, unit)) return false
+  return matchesTarget(typed, unit, foldSounds)
+}
+
+const foldSounds = (s: string) =>
+  toHiragana(s).replace(/は/g, 'わ').replace(/へ/g, 'え').replace(/を/g, 'お')
+
+function matchesTarget(
+  typed: string,
+  unit: Pick<PhraseUnit, 'targetSentence' | 'sentenceParts'>,
+  fold: (s: string) => string,
+): boolean {
+  const norm = (s: string) => fold(normPhrase(s))
+  const input = norm(typed)
+  if (!input) return false
+  if (input === norm(unit.targetSentence)) return true
   const parts = unit.sentenceParts
     ?.map((part) => {
-      const forms = new Set([normPhrase(part.text)])
+      const forms = new Set([norm(part.text)])
       if (part.reading) {
-        forms.add(normPhrase(part.reading))
-        forms.add(stripTones(normPhrase(part.reading)))
+        forms.add(norm(part.reading))
+        forms.add(stripTones(norm(part.reading)))
       }
       return [...forms].filter(Boolean)
     })
     .filter((forms) => forms.length)
   if (!parts?.length || !parts.some((forms) => forms.length > 1)) return false
-  const input = normPhrase(typed)
-  if (!input) return false
   // Each piece in order, as written or as read. A wrong tone matches neither form.
   const walk = (at: number, part: number): boolean => {
     if (part === parts.length) return at === input.length
@@ -77,6 +103,30 @@ export function saidTarget(
     )
   }
   return walk(0, 0)
+}
+
+export type RecallResult = 'exact' | 'accent' | 'sounds' | 'miss'
+
+/**
+ * Bring back: did the learner type this word? The written form always counts.
+ * Japanese and Chinese also take the reading (がくせい for 学生, xuesheng for
+ * 学生), except when the step is about writing the script itself.
+ */
+export function checkRecall(
+  typed: string,
+  word: { surface: string; reading?: string },
+  { languageId, writing = false }: { languageId: LanguageId; writing?: boolean },
+): RecallResult {
+  const readingCounts = !writing && (languageId === 'ja' || languageId === 'zh')
+  const unit = {
+    targetSentence: word.surface,
+    sentenceParts:
+      readingCounts && word.reading ? [{ text: word.surface, reading: word.reading }] : undefined,
+  }
+  if (saidTarget(typed, unit)) return 'exact'
+  if (accentOnlyMiss(typed, word.surface)) return 'accent'
+  if (languageId === 'ja' && soundsOnlyMiss(typed, unit)) return 'sounds'
+  return 'miss'
 }
 
 /**

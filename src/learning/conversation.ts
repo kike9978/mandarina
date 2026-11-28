@@ -1,5 +1,5 @@
 import type { PhraseUnit } from '../data/fixtures'
-import { saidAltRegister, saidTarget } from './templateBridge'
+import { saidAltRegister, saidTarget, soundsOnlyMiss } from './templateBridge'
 
 export interface ConversationBrief {
   title: string
@@ -28,7 +28,8 @@ export interface ConversationProvider {
 }
 
 function usedTarget(unit: PhraseUnit, learnerText: string): boolean {
-  if (saidTarget(learnerText, unit)) return true
+  // わ for は or hiragana for katakana is the right line, spelled by ear.
+  if (saidTarget(learnerText, unit) || soundsOnlyMiss(learnerText, unit)) return true
   // Polite to a friend is stiff but fine. Casual to a coworker is not.
   return unit.register === 'casual' && saidAltRegister(learnerText, unit)
 }

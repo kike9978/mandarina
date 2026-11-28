@@ -30,6 +30,16 @@ import type {
 } from '../data/languages'
 import { languageById } from '../data/languages'
 import {
+  READING_OFF_CLASS,
+  SPEECH_RATES,
+  asReadingHelp,
+  asSpeechSpeed,
+  cleanDisplayName,
+  type ReadingHelp,
+  type SpeechSpeed,
+} from '../data/preferences'
+import { setSpeechRate } from '../learning/tts'
+import {
   applyRegister,
   defaultRegisterFor,
   isRegister,
@@ -37,7 +47,13 @@ import {
 } from '../data/register'
 import { db } from '../db/mandarinaDb'
 import { keepStorage } from '../learning/backup'
-import { ensureSeeded, loadAbilitiesForProfile, setAbilityStatus, syncAbilitiesForProfile } from '../db/seed'
+import {
+  ensureSeeded,
+  loadAbilitiesForProfile,
+  relaxLocksForFamiliarity,
+  setAbilityStatus,
+  syncAbilitiesForProfile,
+} from '../db/seed'
 import {
   builtInLessons,
   clearJourneyUnit,
@@ -216,8 +232,21 @@ export interface LearnerProfile {
   goalId: GoalId
   /** Speech level for lessons and tutor briefs. */
   register: Register
+  speechSpeed: SpeechSpeed
+  readingHelp: ReadingHelp
   journeyDay: number
 }
+
+/** Profile fields the setup page can change without side effects. */
+export type ProfilePatch = Partial<
+  Pick<LearnerProfile, 'displayName' | 'goalId' | 'speechSpeed' | 'readingHelp'>
+>
+
+/** What onboarding asks; the rest start at their defaults. */
+export type OnboardingAnswers = Omit<
+  LearnerProfile,
+  'journeyDay' | 'speechSpeed' | 'readingHelp'
+>
 
 const defaultProfile: LearnerProfile = {
   displayName: 'Traveler',
@@ -225,6 +254,8 @@ const defaultProfile: LearnerProfile = {
   scriptFamiliarity: 'new',
   goalId: 'daily',
   register: 'polite',
+  speechSpeed: 'normal',
+  readingHelp: 'on',
   journeyDay: 1,
 }
 
@@ -252,7 +283,11 @@ interface AppStateValue {
   /** A round of due words only, no new lesson. False when nothing is due. */
   startReviewSession: () => Promise<boolean>
   lastActiveAt: string | null
-  completeOnboarding: (profile: Omit<LearnerProfile, 'journeyDay'>) => void
+  completeOnboarding: (profile: OnboardingAnswers) => void
+  /** Name, goal, speech speed, reading help. Saved right away. */
+  updateProfile: (patch: ProfilePatch) => Promise<void>
+  /** Change the writing level for the current language. Opens, never re-locks. */
+  setScriptFamiliarity: (familiarity: ScriptFamiliarity) => Promise<void>
   /** Languages this device has studied (always includes the active one). */
   languagesOnDevice: LanguageId[]
   /** Make another language active. Familiarity is only needed for a language new to this device. */
@@ -381,6 +416,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           register: isRegister(existing.register)
             ? existing.register
             : defaultRegisterFor(existing.goalId),
+          speechSpeed: asSpeechSpeed(existing.speechSpeed),
+          readingHelp: asReadingHelp(existing.readingHelp),
           journeyDay: existing.journeyDay,
         }
         if (!cancelled) {
@@ -485,8 +522,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   })()
 
   const completeOnboarding = useCallback(
-    async (next: Omit<LearnerProfile, 'journeyDay'>) => {
-      const full: LearnerProfile = { ...next, journeyDay: 1 }
+    async (next: OnboardingAnswers) => {
+      const full: LearnerProfile = {
+        ...next,
+        speechSpeed: 'normal',
+        readingHelp: 'on',
+        journeyDay: 1,
+      }
       const now = new Date().toISOString()
       setProfile(full)
       setAbilities(
@@ -529,7 +571,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       ? builtInLessons(profile.languageId).some((unit) => unit.id === open.id)
       : false
     const seed = open
-      ? await registerLessonItems(toPhraseUnit(open, profile.languageId), builtIn)
+      ? await registerLessonItems(
+          toPhraseUnit(open, profile.languageId, profile.register),
+          builtIn,
+        )
       : getPhraseUnit(profile.languageId, profile.register)
     if (!seed) {
       setSessionStarted(false)
@@ -699,7 +744,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const latest = latestId ? path!.units.find((u) => u.id === latestId) : undefined
     const seed = latest
       ? await registerLessonItems(
-          toPhraseUnit(latest, profile.languageId),
+          toPhraseUnit(latest, profile.languageId, profile.register),
           builtInLessons(profile.languageId).some((u) => u.id === latest.id),
         )
       : getPhraseUnit(profile.languageId, profile.register)
@@ -967,18 +1012,62 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [profile, resetSession, resetScriptSession, refreshDueCounts],
   )
 
+  const updateProfile = useCallback(async (patch: ProfilePatch) => {
+    const clean: ProfilePatch = { ...patch }
+    if (clean.displayName !== undefined) clean.displayName = cleanDisplayName(clean.displayName)
+    setProfile((prev) => ({ ...prev, ...clean }))
+    await db.profiles.update('local', clean)
+  }, [])
+
+  const setScriptFamiliarity = useCallback(
+    async (scriptFamiliarity: ScriptFamiliarity) => {
+      if (scriptFamiliarity === profile.scriptFamiliarity) return
+      const { languageId } = profile
+      setProfile((prev) => ({ ...prev, scriptFamiliarity }))
+      await db.profiles.update('local', { scriptFamiliarity })
+      await rememberLanguage(languageId, scriptFamiliarity)
+      await relaxLocksForFamiliarity(languageId, scriptFamiliarity)
+      setAbilities(await loadAbilitiesForProfile(languageId, scriptFamiliarity))
+    },
+    [profile],
+  )
+
+  // Speech speed and reading help apply app-wide, outside React's tree too.
+  useEffect(() => {
+    setSpeechRate(SPEECH_RATES[profile.speechSpeed])
+  }, [profile.speechSpeed])
+  useEffect(() => {
+    document.documentElement.classList.toggle(
+      READING_OFF_CLASS,
+      profile.readingHelp === 'off',
+    )
+  }, [profile.readingHelp])
+
   const setRegister = useCallback(
     async (register: Register) => {
       if (register === profile.register) return
       setProfile((prev) => ({ ...prev, register }))
       await db.profiles.update('local', { register })
-      // Only the shipped lesson has register variants; imported lines keep theirs.
-      const shipped = getPhraseUnit(profile.languageId, profile.register)
-      if (!activeUnit || !shipped || activeUnit.id !== shipped.id) return
-      const swapped: PhraseUnit = {
-        ...applyRegister(PHRASE_UNITS[profile.languageId], register),
-        comebackItems: activeUnit.comebackItems,
+      // Built-in lessons swap to the new level in place; pasted lessons keep theirs.
+      if (!activeUnit) return
+      const shipped = getPhraseUnit(profile.languageId, register)
+      const lesson =
+        shipped && activeUnit.id === shipped.id
+          ? null
+          : builtInLessons(profile.languageId, register).find(
+              (unit) => unit.id === activeUnit.id,
+            )
+      let next: PhraseUnit | null = null
+      if (shipped && activeUnit.id === shipped.id) {
+        next = applyRegister(PHRASE_UNITS[profile.languageId], register)
+      } else if (lesson) {
+        next = await registerLessonItems(
+          toPhraseUnit(lesson, profile.languageId, register),
+          true,
+        )
       }
+      if (!next) return
+      const swapped: PhraseUnit = { ...next, comebackItems: activeUnit.comebackItems }
       setActiveUnit(swapped)
       const snapRow = await db.settings.get(SESSION_SNAP_KEY)
       if (!snapRow?.value) return
@@ -1157,6 +1246,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       languagesOnDevice,
       switchLanguage,
       setRegister,
+      updateProfile,
+      setScriptFamiliarity,
       steps,
       scriptSteps,
       currentActivity,
@@ -1207,6 +1298,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       languagesOnDevice,
       switchLanguage,
       setRegister,
+      updateProfile,
+      setScriptFamiliarity,
       steps,
       scriptSteps,
       currentActivity,

@@ -1,3 +1,10 @@
+let speechRate = 0.92
+
+/** The learner's speed setting. AppState keeps this in step with the profile. */
+export function setSpeechRate(rate: number): void {
+  speechRate = rate
+}
+
 /** Browser TTS — no cloud. Best-effort; silent if unsupported. */
 export function speakText(
   text: string,
@@ -8,7 +15,7 @@ export function speakText(
     window.speechSynthesis.cancel()
     const utter = new SpeechSynthesisUtterance(text)
     if (langHint) utter.lang = langHint
-    utter.rate = 0.92
+    utter.rate = speechRate
     window.speechSynthesis.speak(utter)
   } catch {
     /* ignore */

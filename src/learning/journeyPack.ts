@@ -1,7 +1,7 @@
 import type { PhraseUnit, RubySpan, SpotChunk, UnitItem } from '../data/fixtures'
 import { BUILT_IN_LESSONS } from '../data/lessonPath'
 import { languageById, type LanguageId } from '../data/languages'
-import type { Register } from '../data/register'
+import { lessonRegisterNote, otherRegister, type Register } from '../data/register'
 import { db } from '../db/mandarinaDb'
 import { acceptsImportedWord } from './readingAid'
 import { languageLockLine } from './tutorPack'
@@ -335,7 +335,40 @@ function wrongMeanings(answer: string): string[] {
   return WRONG_MEANINGS.filter((word) => word !== key).slice(0, 2)
 }
 
-export function toPhraseUnit(unit: JourneyUnit, languageId: LanguageId): PhraseUnit {
+/**
+ * Style fields for a built-in lesson: which level it is in and, when the other
+ * level says it differently, that line. Pasted lessons get none.
+ */
+function lessonRegister(
+  id: string,
+  languageId: LanguageId,
+  register: Register | undefined,
+): Pick<PhraseUnit, 'register' | 'registerNote' | 'altRegister'> {
+  if (!register) return {}
+  const mine = builtInLessons(languageId, register).find((u) => u.id === id)
+  if (!mine) return {}
+  const other = otherRegister(register)
+  const theirs = builtInLessons(languageId, other).find((u) => u.id === id)
+  return {
+    register,
+    registerNote: lessonRegisterNote(languageId, register),
+    altRegister:
+      theirs && theirs.sentence !== mine.sentence
+        ? {
+            register: other,
+            targetSentence: theirs.sentence,
+            sentenceParts: theirs.parts,
+            note: lessonRegisterNote(languageId, other),
+          }
+        : undefined,
+  }
+}
+
+export function toPhraseUnit(
+  unit: JourneyUnit,
+  languageId: LanguageId,
+  register?: Register,
+): PhraseUnit {
   const aligned = chunkSpans(unit.chunks, unit.parts)
   const partner = unit.partner
   const key = lessonKey(unit.id)
@@ -393,6 +426,7 @@ export function toPhraseUnit(unit: JourneyUnit, languageId: LanguageId): PhraseU
     ],
     productionReady: true,
     origin: 'seed',
+    ...lessonRegister(unit.id, languageId, register),
   }
 }
 

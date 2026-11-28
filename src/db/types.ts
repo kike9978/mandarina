@@ -19,6 +19,10 @@ export interface DbProfile {
   goalId: string
   /** 'polite' | 'casual'. Missing on older rows: derived from the goal. */
   register?: string
+  /** 'normal' | 'slow' */
+  speechSpeed?: string
+  /** 'on' | 'off' */
+  readingHelp?: string
   journeyDay: number
   createdAt: string
   lastActiveAt: string

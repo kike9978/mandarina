@@ -163,6 +163,23 @@ export async function syncAbilitiesForProfile(
   )
 }
 
+/**
+ * After the learner changes their writing level: open anything the new level
+ * opens. Never re-locks — progress they already have stays.
+ */
+export async function relaxLocksForFamiliarity(
+  languageId: LanguageId,
+  scriptFamiliarity: 'new' | 'some' | 'comfortable',
+): Promise<void> {
+  await syncAbilitiesForProfile(languageId, scriptFamiliarity)
+  for (const built of buildAbilities(languageId, scriptFamiliarity)) {
+    if (built.status === 'locked') continue
+    const id = `${languageId}:${built.id}`
+    const row = await db.abilities.get(id)
+    if (row?.status === 'locked') await db.abilities.update(id, { status: built.status })
+  }
+}
+
 /** Merge seed shape with persisted status from Dexie. */
 export async function loadAbilitiesForProfile(
   languageId: LanguageId,

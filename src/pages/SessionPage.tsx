@@ -10,9 +10,10 @@ import { noteBossSkipped, noteSaid } from '../learning/sessionOutcome'
 import {
   saidAltRegister,
   accentOnlyMiss,
+  checkRecall,
   saidTarget,
   samePhrase,
-  sentencePlaceholder,
+  soundsOnlyMiss,
 } from '../learning/templateBridge'
 import { REGISTER_OPTIONS } from '../data/register'
 import { RegisterPicker } from '../components/RegisterPicker'
@@ -25,6 +26,9 @@ import {
 } from '../components/ui'
 import { BossChallenge } from '../components/BossChallenge'
 import { MicListen } from '../components/MicListen'
+import { AnswerBox } from '../components/AnswerBox'
+import { finishAnswer } from '../learning/answerInput'
+import { kanaAnswer } from '../learning/kana'
 import {
   HearText,
   RubyText,
@@ -186,7 +190,9 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
   const guideName = useGuideName()
   const reviewOnly = sessionKind === 'review'
   const items = useMemo(() => unit.comebackItems ?? [], [unit.comebackItems])
-  const [accentNote, setAccentNote] = useState<string | null>(null)
+  const [accentNote, setAccentNote] = useState<{ text: string; why: 'accent' | 'sounds' } | null>(
+    null,
+  )
   const [idx, setIdx] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
@@ -247,8 +253,16 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
     setAccentNote(null)
   }
 
-  const typedOk = samePhrase(typed, current.surface)
-  const typedAccentOnly = accentOnlyMiss(typed, current.surface)
+  const recall = checkRecall(finishAnswer(typed, profile.languageId), current, {
+    languageId: profile.languageId,
+    writing: current.facet === 'writing',
+  })
+  const typedOk = recall === 'exact'
+  // The kana a stuck learner can tap: the reading, unless the step is about the script.
+  const tileAnswer =
+    (current.facet !== 'writing' && current.reading && kanaAnswer(current.reading)) ||
+    kanaAnswer(current.surface) ||
+    undefined
   const prompt =
     current.facet === 'listening'
       ? 'Listen, then pick the meaning. The word stays hidden.'
@@ -279,20 +293,19 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
         />
       )}
       {produce ? (
-        <label>
-          <span className="sr-only">Your word</span>
-          <textarea
-            className="w-full resize-y rounded-2xl border-[3px] border-ink bg-paper p-3.5 text-[1.15rem] font-bold"
-            rows={2}
-            value={typed}
-            onChange={(e) => {
-              setTyped(e.target.value)
-              setFailed(false)
-              setAccentNote(null)
-            }}
-            placeholder="…"
-          />
-        </label>
+        <AnswerBox
+          key={current.itemKey}
+          label="Your word"
+          languageId={profile.languageId}
+          value={typed}
+          onChange={(next) => {
+            setTyped(next)
+            setFailed(false)
+            setAccentNote(null)
+          }}
+          tileAnswer={tileAnswer}
+          onTilesOpened={() => setHintsUsed((n) => n + 1)}
+        />
       ) : (
         <div className="grid gap-2">
           {options.map((o) => (
@@ -315,7 +328,10 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
       )}
       {accentNote && (
         <p className="rounded-2xl border-[2.5px] border-ink bg-mint/40 p-3 font-bold">
-          Right word. Watch the accent: <strong>{accentNote}</strong>
+          {accentNote.why === 'accent'
+            ? 'Right word. Watch the accent: '
+            : 'Right sounds. It is written: '}
+          <strong>{accentNote.text}</strong>
         </p>
       )}
       {failed && (
@@ -347,10 +363,10 @@ function ComebackIt({ onNext }: { onNext: () => void }) {
             } else if (typedOk) {
               log('success')
               goNextItem()
-            } else if (typedAccentOnly) {
-              // Counted as recalled; the accent is shown before moving on.
+            } else if (recall === 'accent' || recall === 'sounds') {
+              // Counted as recalled; the spelling is shown before moving on.
               log('success')
-              setAccentNote(current.surface)
+              setAccentNote({ text: current.surface, why: recall })
             } else {
               setFailed(true)
               log('fail')
@@ -414,6 +430,12 @@ function MeetIt({ onNext }: { onNext: () => void }) {
               compact
               languageId={profile.languageId}
               value={unit.register}
+              lines={{
+                [unit.register]: unit.targetSentence,
+                ...(unit.altRegister
+                  ? { [unit.altRegister.register]: unit.altRegister.targetSentence }
+                  : {}),
+              }}
               onChange={(next) => void setRegister(next)}
             />
           )}
@@ -811,15 +833,21 @@ function SayIt({ onNext }: { onNext: () => void }) {
   const [checkPaste, setCheckPaste] = useState('')
   const [checkHint, setCheckHint] = useState<string | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
-  const exact = saidTarget(value, unit)
-  const accentOnly = !exact && accentOnlyMiss(value, unit.targetSentence)
+  const answer = finishAnswer(value, profile.languageId)
+  const exact = saidTarget(answer, unit)
+  const soundsOnly = !exact && profile.languageId === 'ja' && soundsOnlyMiss(answer, unit)
+  const accentOnly = !exact && (soundsOnly || accentOnlyMiss(answer, unit.targetSentence))
   const ok = exact || accentOnly
+  const tileAnswer =
+    kanaAnswer(
+      unit.sentenceParts?.map((part) => part.reading ?? part.text).join('') ?? unit.targetSentence,
+    ) ?? undefined
   const firstLesson = unit.id.startsWith('unit-work-today')
   const lineBrief = buildLineCheckBrief({
     languageName: languageById(profile.languageId).name,
-    typed: value,
+    typed: answer,
     target: unit.targetSentence,
-    facet: missFacet(value, unit.targetSentence),
+    facet: missFacet(answer, unit.targetSentence),
   })
 
   const log = (outcome: 'success' | 'fail' | 'hint' | 'reveal') => {
@@ -842,21 +870,20 @@ function SayIt({ onNext }: { onNext: () => void }) {
           : `How do you say “${unit.targetGloss.replace(/[.!?。]+$/, '')}”?`}{' '}
         Speak it — or type if you&apos;d rather.
       </GuideBubble>
-      <label>
-        <span className="sr-only">Your sentence</span>
-        <textarea
-          className="w-full resize-y rounded-2xl border-[3px] border-ink bg-paper p-3.5 text-[1.15rem] font-bold"
-          rows={3}
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value)
-            setFailed(false)
-            setAltSaid(false)
-            setAccentShown(false)
-          }}
-          placeholder={sentencePlaceholder(unit.targetSentence)}
-        />
-      </label>
+      <AnswerBox
+        label="Your sentence"
+        languageId={profile.languageId}
+        rows={3}
+        value={value}
+        onChange={(next) => {
+          setValue(next)
+          setFailed(false)
+          setAltSaid(false)
+          setAccentShown(false)
+        }}
+        tileAnswer={tileAnswer}
+        onTilesOpened={() => setHintsUsed((n) => n + 1)}
+      />
       <MicListen
         target={unit.targetSentence}
         langHint={ttsLangFor(profile.languageId)}
@@ -933,7 +960,8 @@ function SayIt({ onNext }: { onNext: () => void }) {
       )}
       {accentShown && (
         <p className="rounded-2xl border-[2.5px] border-ink bg-mint/40 p-3 font-bold">
-          Right words. Watch the accents: <strong>{unit.targetSentence}</strong>
+          {soundsOnly ? 'Right sounds. It is written: ' : 'Right words. Watch the accents: '}
+          <strong>{unit.targetSentence}</strong>
         </p>
       )}
       {failed && !ok && (
@@ -963,7 +991,7 @@ function SayIt({ onNext }: { onNext: () => void }) {
             await rememberSaidSentence(profile.languageId, unit.targetSentence)
             await noteSaid(unit.id, unit.targetSentence)
             onNext()
-          } else if (saidAltRegister(value, unit)) {
+          } else if (saidAltRegister(answer, unit)) {
             // Not a miss: the learner chooses which style to keep.
             setAltSaid(true)
           } else {

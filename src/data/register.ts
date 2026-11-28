@@ -77,6 +77,18 @@ export const REGISTER_NOTES: Record<LanguageId, RegisterNote> = {
   },
 }
 
+/**
+ * Note for a lesson after the first. Languages that change the line get a
+ * general note; the rest keep their language note (the line is the same).
+ */
+export function lessonRegisterNote(languageId: LanguageId, register: Register): string {
+  const note = REGISTER_NOTES[languageId]
+  if (note?.sameLine) return note[register]
+  return register === 'casual'
+    ? 'The casual way — for friends and family.'
+    : 'The polite way — safe with strangers, staff and coworkers.'
+}
+
 /** Fields a register can swap on the shipped first lesson. */
 interface RegisterVariant {
   targetSentence: string

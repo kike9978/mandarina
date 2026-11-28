@@ -11,6 +11,8 @@ import { speakText, ttsLangFor } from '../learning/tts'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta, SoftChoice } from './ui'
 import { MicListen } from './MicListen'
+import { AnswerBox } from './AnswerBox'
+import { finishAnswer } from '../learning/answerInput'
 import { HearText, SentenceFrame } from './SessionBits'
 
 type Stage = 'brief' | 'chat' | 'clear'
@@ -66,7 +68,7 @@ export function BossChallenge({
   }
 
   const send = async () => {
-    const text = draft.trim()
+    const text = finishAnswer(draft, profile.languageId).trim()
     if (!text || busy) return
     setDraft('')
     setCorrection(null)
@@ -245,17 +247,14 @@ export function BossChallenge({
           />
         </div>
       )}
-      <label>
-        <span className="sr-only">Your reply</span>
-        <textarea
-          className="w-full resize-y rounded-2xl border-[3px] border-ink bg-paper p-3.5 text-[1.05rem] font-bold"
-          rows={2}
-          value={draft}
-          disabled={busy}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="…"
-        />
-      </label>
+      <AnswerBox
+        label="Your reply"
+        languageId={profile.languageId}
+        className="text-[1.05rem]"
+        value={draft}
+        disabled={busy}
+        onChange={setDraft}
+      />
       <MicListen
         target={unit.targetSentence}
         langHint={langHint}

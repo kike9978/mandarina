@@ -125,3 +125,28 @@ describe('briefs carry the speech level', () => {
     expect(brief).toMatch(/coworker/)
   })
 })
+
+describe('later built-in lessons', () => {
+  it('carry their style and the other-style line', async () => {
+    const { builtInLessons, toPhraseUnit } = await import('../learning/journeyPack')
+    const [casualIntro] = builtInLessons('ja', 'casual')
+    const unit = toPhraseUnit(casualIntro, 'ja', 'casual')
+    expect(unit.targetSentence).toBe('学生だよ。')
+    expect(unit.register).toBe('casual')
+    expect(unit.altRegister?.targetSentence).toBe('学生です。')
+    expect(saidAltRegister('がくせいです', unit)).toBe(true)
+    // Same id at both levels, so lesson credit survives a switch.
+    expect(builtInLessons('ja', 'polite')[0].id).toBe(casualIntro.id)
+  })
+
+  it('pasted lessons get no style fields', async () => {
+    const { toPhraseUnit } = await import('../learning/journeyPack')
+    const unit = toPhraseUnit(
+      { id: 'journey:x', title: 'x', sentence: '水です。', gloss: 'Water.', chunks: ['水', 'です'], ask: '水', askGloss: 'water', lure: 'です', boss: 'b' },
+      'ja',
+      'casual',
+    )
+    expect(unit.register).toBeUndefined()
+    expect(unit.altRegister).toBeUndefined()
+  })
+})

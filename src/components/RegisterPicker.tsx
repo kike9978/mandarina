@@ -19,11 +19,14 @@ export function RegisterPicker({
   value,
   onChange,
   compact = false,
+  lines,
 }: {
   languageId: LanguageId
   value: Register
   onChange: (register: Register) => void
   compact?: boolean
+  /** Example line per level. Defaults to the first lesson's sentence. */
+  lines?: Partial<Record<Register, string>>
 }) {
   const note = REGISTER_NOTES[languageId]
   return (
@@ -31,7 +34,8 @@ export function RegisterPicker({
       <div className={compact ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
         {REGISTERS.map((register) => {
           const Icon = ICONS[register]
-          const line = getPhraseUnit(languageId, register)?.targetSentence
+          const line =
+            lines?.[register] ?? getPhraseUnit(languageId, register)?.targetSentence
           const on = value === register
           return (
             <button
@@ -53,7 +57,7 @@ export function RegisterPicker({
                   {REGISTER_OPTIONS[register].blurb}
                 </span>
               )}
-              {line && !note.sameLine && (
+              {line && (lines || !note.sameLine) && (
                 <span className="text-base font-extrabold" lang={languageId}>
                   {line}
                 </span>

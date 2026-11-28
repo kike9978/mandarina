@@ -20,6 +20,7 @@ import { lastBackupAt } from '../learning/backup'
 import { decideDailyPlan, REVIEW_GATE, REVIEW_ROUND, reviewMinutes } from '../learning/orchestrator'
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
+import { REGISTER_OPTIONS } from '../data/register'
 
 const BACKUP_EVERY_MS = 14 * 24 * 60 * 60 * 1000
 
@@ -93,7 +94,7 @@ export function HomePage() {
       if (cancel) return
       // The path opens after the first lesson.
       const open = lessonCleared ? openJourneyUnit(path) : null
-      setJourneyUnit(open ? toPhraseUnit(open, profile.languageId) : null)
+      setJourneyUnit(open ? toPhraseUnit(open, profile.languageId, profile.register) : null)
       setJourneyLocked(lessonCleared ? lockedJourneyTitle(path) : path.units[0]?.title ?? null)
       setLessonCount({
         total: path.units.length + 1,
@@ -309,9 +310,9 @@ export function HomePage() {
             Good day, {profile.displayName}
           </p>
           <p className="font-bold text-ink-soft">
-            {lang.name} ·{' '}
+            {lang.name} · {REGISTER_OPTIONS[profile.register].title} style ·{' '}
             <Link to="/language" className="text-ink underline">
-              Change
+              Your setup
             </Link>
           </p>
         </header>

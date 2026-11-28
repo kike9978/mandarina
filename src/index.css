@@ -213,6 +213,15 @@
   }
 }
 
+/* Reading help off: readings keep their space (no layout jump) and show on hover or tap. */
+.reading-help-off rt {
+  visibility: hidden;
+}
+.reading-help-off ruby:hover rt,
+.reading-help-off ruby:active rt {
+  visibility: visible;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pop-in,
   .animate-path-glow,
