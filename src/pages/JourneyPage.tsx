@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { getPhraseUnit } from '../data/fixtures'
 import { hasWritingChart, writingSetsFor } from '../data/writingCharts'
 import { loadClearedSets, writingSetSteps } from '../learning/writingProgress'
@@ -10,6 +10,7 @@ import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
 import { ListeningPost } from '../components/ListeningPost'
 import { PathMap } from '../components/PathMap'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
 
 export function JourneyPage() {
   const navigate = useNavigate()
@@ -97,12 +98,7 @@ export function JourneyPage() {
           Your learning journey
         </p>
         <h1>{GOALS.find((goal) => goal.id === profile.goalId)?.title ?? 'Talk about daily life'}</h1>
-        <p className="leading-snug font-bold text-ink-soft">
-          Language: <strong className="text-ink">{lang.name}</strong> ·{' '}
-          <Link to="/language" className="text-ink underline">
-            Change
-          </Link>
-        </p>
+        <LanguageSwitcher />
         <GuideBubble name={guideName}>
           {isLatin ? (
             <>

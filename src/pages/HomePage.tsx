@@ -7,6 +7,7 @@ import {
   Download,
   Pencil,
   RotateCcw,
+  Settings2,
   Sparkles,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -21,6 +22,7 @@ import { decideDailyPlan, REVIEW_GATE, REVIEW_ROUND, reviewMinutes } from '../le
 import { useAppState, useGuideName } from '../state/AppState'
 import { GuideBubble, PrimaryCta } from '../components/ui'
 import { REGISTER_OPTIONS } from '../data/register'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
 
 const BACKUP_EVERY_MS = 14 * 24 * 60 * 60 * 1000
 
@@ -309,12 +311,16 @@ export function HomePage() {
           <p className="font-display text-[1.55rem] font-semibold sm:text-[1.7rem]">
             Good day, {profile.displayName}
           </p>
-          <p className="font-bold text-ink-soft">
-            {lang.name} · {REGISTER_OPTIONS[profile.register].title} style ·{' '}
-            <Link to="/language" className="text-ink underline">
-              Your setup
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <LanguageSwitcher />
+            <Link
+              to="/setup"
+              className="inline-flex min-h-11 items-center gap-1.5 font-bold text-ink-soft no-underline"
+            >
+              <Settings2 size={18} strokeWidth={2.25} aria-hidden />
+              {REGISTER_OPTIONS[profile.register].title} style · Your setup
             </Link>
-          </p>
+          </div>
         </header>
 
         {hero === 'writing' && (

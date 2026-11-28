@@ -16,6 +16,7 @@ import { ClearPage } from './pages/ClearPage'
 import { WritingChartPage } from './pages/WritingChartPage'
 import { ScriptSetPage } from './pages/ScriptSetPage'
 import { LanguagePage } from './pages/LanguagePage'
+import { SetupPage } from './pages/SetupPage'
 import { MoreLessonsPage } from './pages/MoreLessonsPage'
 
 function ShellRoutes() {
@@ -30,6 +31,7 @@ function ShellRoutes() {
         <Route path="/journal" element={<JournalPage />} />
         <Route path="/lyrics" element={<LyricsPage />} />
         <Route path="/language" element={<LanguagePage />} />
+        <Route path="/setup" element={<SetupPage />} />
         <Route path="/lessons/new" element={<MoreLessonsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
