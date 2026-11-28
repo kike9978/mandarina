@@ -1,15 +1,18 @@
 import { Mic } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import {
-  canUseLiveSpeech,
-  runMockListen,
-  startLiveListen,
-} from '../learning/speech'
+import { getSpeechRecognitionCtor, startLiveListen } from '../learning/speech'
 import { SoftChoice } from './ui'
 
 const GATE_KEY = 'mandarina-mic-gate-v1'
 
-type Phase = 'idle' | 'gate' | 'listening' | 'heard' | 'denied'
+type Phase =
+  | 'idle'
+  | 'gate'
+  | 'listening'
+  | 'heard'
+  | 'denied'
+  | 'missed'
+  | 'unavailable'
 
 function gateAccepted(): boolean {
   try {
@@ -28,12 +31,12 @@ function rememberGate(): void {
 }
 
 export function MicListen({
-  target,
   langHint,
   onHeard,
   disabled,
 }: {
-  target: string
+  /** Kept for callers; the mic never fills in the answer. */
+  target?: string
   langHint?: string
   onHeard: (text: string) => void
   disabled?: boolean
@@ -41,84 +44,89 @@ export function MicListen({
   const [phase, setPhase] = useState<Phase>('idle')
   const [partial, setPartial] = useState('')
   const [heard, setHeard] = useState('')
-  const [usedMock, setUsedMock] = useState(true)
   const stopLive = useRef<(() => void) | null>(null)
-  const abortMock = useRef<AbortController | null>(null)
 
   const stopAll = () => {
     stopLive.current?.()
     stopLive.current = null
-    abortMock.current?.abort()
-    abortMock.current = null
   }
 
   useEffect(() => () => stopAll(), [])
 
-  const startMock = async () => {
-    stopAll()
-    setUsedMock(true)
-    setPhase('listening')
-    setPartial('')
-    const ac = new AbortController()
-    abortMock.current = ac
-    try {
-      const text = await runMockListen(target, setPartial, { signal: ac.signal })
-      setHeard(text)
-      setPhase('heard')
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      setPhase('idle')
-    }
-  }
-
-  const startListen = async () => {
+  const startListen = () => {
     rememberGate()
-    if (!(await canUseLiveSpeech())) {
-      await startMock()
+    stopAll()
+    if (!getSpeechRecognitionCtor()) {
+      setPhase('unavailable')
       return
     }
-    stopAll()
-    setUsedMock(false)
     setPhase('listening')
     setPartial('')
-    let settled = false
+    // start() itself asks for the mic, inside this tap.
     stopLive.current = startLiveListen({
       lang: langHint,
       onPartial: setPartial,
       onFinal: (text) => {
-        settled = true
+        stopLive.current = null
         setHeard(text)
         setPhase('heard')
       },
       onError: (kind) => {
-        if (settled) return
-        if (kind === 'denied') {
-          setPhase('denied')
-          return
-        }
-        void startMock()
+        stopLive.current = null
+        setPhase(
+          kind === 'denied' ? 'denied' : kind === 'no-speech' ? 'missed' : 'unavailable',
+        )
       },
     })
   }
 
   const askOrListen = () => {
     if (disabled) return
-    if (gateAccepted()) void startListen()
+    if (gateAccepted()) startListen()
     else setPhase('gate')
   }
+
+  const notice = (title: string, body: string, retry: boolean) => (
+    <div
+      className="animate-pop-in grid gap-2 rounded-[22px] border-[3px] border-ink bg-paper p-3.5 shadow-chunky"
+      role="status"
+    >
+      <p className="font-extrabold">{title}</p>
+      <p className="text-sm font-bold text-ink-soft">{body}</p>
+      <div className="flex flex-wrap gap-2">
+        {retry && (
+          <button
+            type="button"
+            className="inline-flex w-fit min-h-11 items-center rounded-full border-[2.5px] border-ink bg-cyan px-3.5 py-2 font-extrabold"
+            onClick={startListen}
+          >
+            Try again
+          </button>
+        )}
+        <button
+          type="button"
+          className="inline-flex w-fit min-h-11 items-center rounded-full border-[2.5px] border-ink bg-grid px-3.5 py-2 font-extrabold"
+          onClick={() => setPhase('idle')}
+        >
+          {retry ? "I'll type" : 'Got it'}
+        </button>
+      </div>
+    </div>
+  )
 
   if (phase === 'gate') {
     return (
       <div className="animate-pop-in grid gap-2 rounded-[22px] border-[3px] border-ink bg-paper p-3.5 shadow-chunky">
         <p className="font-extrabold">A listen, then you confirm</p>
         <p className="text-sm font-bold text-ink-soft">
-          This device will hear you when it can. If it can&apos;t, I&apos;ll
-          simulate a listen so you can still check the line. Nothing is uploaded.
+          Your browser will ask to use the mic. It turns your speech into text,
+          and you check it before it goes in. Some browsers (like Chrome) send
+          the audio to their own speech service to do this.
         </p>
         <SoftChoice
           primaryLabel="Use the mic"
           secondaryLabel="I'll type instead"
-          onPrimary={() => void startListen()}
+          onPrimary={startListen}
           onSecondary={() => setPhase('idle')}
         />
       </div>
@@ -139,7 +147,7 @@ export function MicListen({
           <div className="grid gap-0.5">
             <p className="font-extrabold">Listening…</p>
             <p className="text-sm font-bold text-ink-soft">
-              {usedMock ? 'Practice listen · no cloud' : 'Device mic'}
+              Say the line, then pause
             </p>
           </div>
         </div>
@@ -193,7 +201,7 @@ export function MicListen({
         <button
           type="button"
           className="min-h-11 rounded-2xl border-[2.5px] border-ink bg-grid font-extrabold"
-          onClick={() => void startListen()}
+          onClick={startListen}
         >
           Try again
         </button>
@@ -202,23 +210,22 @@ export function MicListen({
   }
 
   if (phase === 'denied') {
-    return (
-      <div
-        className="animate-pop-in grid gap-2 rounded-[22px] border-[3px] border-ink bg-paper p-3.5 shadow-chunky"
-        role="status"
-      >
-        <p className="font-extrabold">Mic stayed off</p>
-        <p className="text-sm font-bold text-ink-soft">
-          Type the line instead — same practice, no penalty.
-        </p>
-        <button
-          type="button"
-          className="inline-flex w-fit min-h-11 items-center rounded-full border-[2.5px] border-ink bg-grid px-3.5 py-2 font-extrabold"
-          onClick={() => setPhase('idle')}
-        >
-          Got it
-        </button>
-      </div>
+    return notice(
+      'Mic stayed off',
+      'The browser blocked the mic. Allow it in the site settings, or type the line instead. Same practice, no penalty.',
+      false,
+    )
+  }
+
+  if (phase === 'missed') {
+    return notice("Didn't catch that", 'Nothing came through. Get close to the mic and try again.', true)
+  }
+
+  if (phase === 'unavailable') {
+    return notice(
+      "This browser can't listen",
+      'Speech-to-text is missing or offline here. Type the line instead. Same practice, no penalty.',
+      false,
     )
   }
 

@@ -1,4 +1,4 @@
-/** Device STT when the browser has it; otherwise a local mock. No cloud. */
+/** Device speech-to-text through the Web Speech API, when the browser has it. */
 
 export type MicCapability = 'speech' | 'mock'
 
@@ -39,62 +39,25 @@ export function detectMicCapability(): MicCapability {
   return getSpeechRecognitionCtor() ? 'speech' : 'mock'
 }
 
-/** Live STT only after the device already allowed the mic — never prompt in Part A. */
-export async function canUseLiveSpeech(): Promise<boolean> {
-  if (!getSpeechRecognitionCtor()) return false
-  const permissions = navigator.permissions
-  if (!permissions?.query) return false
-  try {
-    const status = await permissions.query({
-      name: 'microphone' as PermissionName,
-    })
-    return status.state === 'granted'
-  } catch {
-    return false
-  }
+export type ListenError = 'denied' | 'no-speech' | 'unavailable'
+
+/** Map a Web Speech error code to what the learner can act on. */
+export function classifyListenError(code: string): ListenError {
+  if (code === 'not-allowed' || code === 'service-not-allowed') return 'denied'
+  if (code === 'no-speech' || code === 'aborted') return 'no-speech'
+  return 'unavailable'
 }
 
-/** Growing prefixes so the listening UI can show a live transcript. */
-export function mockPartials(target: string): string[] {
-  const trimmed = target.trim()
-  if (!trimmed) return ['…']
-  const words = trimmed.split(/\s+/).filter(Boolean)
-  if (words.length >= 2) {
-    return words.map((_, i) => words.slice(0, i + 1).join(' '))
-  }
-  const step = Math.max(1, Math.ceil(trimmed.length / 4))
-  const out: string[] = []
-  for (let i = step; i < trimmed.length; i += step) {
-    out.push(trimmed.slice(0, i))
-  }
-  out.push(trimmed)
-  return out
-}
-
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-/** Practice mic: a beat of listening, then nothing to paste. It does not type the answer. */
-export async function runMockListen(
-  _target: string,
-  onPartial: (text: string) => void,
-  opts?: { delayMs?: number; signal?: AbortSignal },
-): Promise<string> {
-  const delay = opts?.delayMs ?? 220
-  if (opts?.signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError')
-  }
-  onPartial('…')
-  if (delay > 0) await pause(delay)
-  return ''
-}
-
+/**
+ * Start one utterance of device STT. Calling start() is what asks for the mic,
+ * so only call this from the learner's tap. Exactly one of onFinal/onError
+ * fires, unless the returned stop function runs first.
+ */
 export function startLiveListen(opts: {
   lang?: string
   onPartial: (text: string) => void
   onFinal: (text: string) => void
-  onError: (kind: 'denied' | 'unavailable') => void
+  onError: (kind: ListenError) => void
 }): () => void {
   const Ctor = getSpeechRecognitionCtor()
   if (!Ctor) {
@@ -108,38 +71,44 @@ export function startLiveListen(opts: {
   rec.maxAlternatives = 1
   rec.continuous = false
   let finished = false
+  let latest = ''
+
+  const finish = (fn: () => void) => {
+    if (finished) return
+    finished = true
+    fn()
+  }
 
   rec.onresult = (ev) => {
-    let interim = ''
-    let finalText = ''
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+    // Rebuild the whole utterance: a phrase can arrive in several segments.
+    let text = ''
+    let allFinal = ev.results.length > 0
+    for (let i = 0; i < ev.results.length; i++) {
       const row = ev.results[i]
-      const piece = row[0]?.transcript?.trim() ?? ''
-      if (!piece) continue
-      if (row.isFinal) finalText = piece
-      else interim = piece
+      const piece = row[0]?.transcript ?? ''
+      text += piece
+      if (!row.isFinal) allFinal = false
     }
-    if (interim) opts.onPartial(interim)
-    if (finalText && !finished) {
-      finished = true
-      opts.onFinal(finalText)
-    }
+    latest = text.trim()
+    if (!latest || finished) return
+    if (allFinal) finish(() => opts.onFinal(latest))
+    else opts.onPartial(latest)
   }
 
   rec.onerror = (ev) => {
-    if (finished) return
-    finished = true
-    opts.onError(ev.error === 'not-allowed' ? 'denied' : 'unavailable')
+    finish(() => opts.onError(classifyListenError(ev.error)))
   }
 
   rec.onend = () => {
-    if (!finished) opts.onError('unavailable')
+    // Some engines end without marking the last segment final.
+    if (latest) finish(() => opts.onFinal(latest))
+    else finish(() => opts.onError('no-speech'))
   }
 
   try {
     rec.start()
   } catch {
-    opts.onError('unavailable')
+    finish(() => opts.onError('unavailable'))
     return () => {}
   }
 
